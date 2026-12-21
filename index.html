@@ -1,0 +1,2907 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BoneSprite 2D — Mockup UI Interaktif</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --background: #0f172a;
+      --card: #1e293b;
+      --card-border: #334155;
+      --content: #0f172a;
+      --border: #475569;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #3b82f6;
+      --primary-foreground: #ffffff;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --error: #ef4444;
+      --code-foreground: #cbd5e1;
+      color-scheme: dark;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --background: #f1f5f9;
+        --card: #ffffff;
+        --card-border: #e2e8f0;
+        --content: #f8fafc;
+        --border: #cbd5e1;
+        --foreground: #0f172a;
+        --muted-foreground: #64748b;
+        --primary: #2563eb;
+        --primary-foreground: #ffffff;
+        --success: #16a34a;
+        --warning: #d97706;
+        --error: #dc2626;
+        --code-foreground: #1e293b;
+        color-scheme: light;
+      }
+    }
+    * { box-sizing: border-box; }
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    input[type="number"] { -moz-appearance: textfield; }
+    .checker-bg {
+      background-image:
+        linear-gradient(45deg, rgba(128,128,128,0.13) 25%, transparent 25%),
+        linear-gradient(-45deg, rgba(128,128,128,0.13) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, rgba(128,128,128,0.13) 75%),
+        linear-gradient(-45deg, transparent 75%, rgba(128,128,128,0.13) 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    }
+    .key-diamond {
+      width: 10px; height: 10px;
+      transform: translate(-50%, -50%) rotate(45deg);
+      transition: transform 0.12s ease;
+    }
+    .key-diamond:hover { transform: translate(-50%, -50%) rotate(45deg) scale(1.25); }
+    .rec-pulse { animation: recPulse 1.2s ease-in-out infinite; }
+    @keyframes recPulse { 0%,100%{opacity:1} 50%{opacity:0.35} }
+    .thin-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .thin-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+    .drop-before { box-shadow: inset 0 2px 0 0 var(--primary); }
+    .drop-after { box-shadow: inset 0 -2px 0 0 var(--primary); }
+    .drop-inside { outline: 2px solid var(--success); outline-offset: -2px; background: rgba(34,197,94,0.14); }
+    .key-selected { outline: 2px solid var(--foreground); outline-offset: 1px; transform: translate(-50%, -50%) rotate(45deg) scale(1.28); z-index: 25 !important; }
+    .marquee-box { position: absolute; border: 1.5px dashed var(--primary); background: rgba(59,130,246,0.16); pointer-events: none; z-index: 30; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-[1440px] mx-auto p-3 sm:p-4 space-y-3">
+
+    <!-- Top Application Bar -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center shrink-0">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8 16l8-8"/><path d="M4 14l2 2"/><path d="M18 10l2-2"/>
+          </svg>
+        </div>
+        <span class="font-semibold text-sm truncate">BoneSprite 2D</span>
+      </div>
+
+      <!-- 4 Mode Switcher Tabs -->
+      <nav class="flex items-center gap-1 bg-[var(--content)] border border-[var(--border)] rounded-lg p-1 overflow-x-auto max-w-full" role="tablist">
+        <button data-mode="slicer" class="mode-btn px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors">Sprite Editor</button>
+        <button data-mode="rig" class="mode-btn px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors">Setup / Rig</button>
+        <button data-mode="animate" class="mode-btn px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors">Animate</button>
+        <button data-mode="export" class="mode-btn px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors">Export</button>
+      </nav>
+
+      <div class="flex items-center gap-1.5 text-xs">
+        <button id="undoBtn" class="px-2 py-1 rounded-lg border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] font-medium disabled:opacity-40" title="Undo (Ctrl+Z)">↶ Undo</button>
+        <button id="redoBtn" class="px-2 py-1 rounded-lg border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] font-medium disabled:opacity-40" title="Redo (Ctrl+Y / Ctrl+Shift+Z)">↷ Redo</button>
+      </div>
+    </header>
+
+    <!-- ============ SPRITE EDITOR ============ -->
+    <section id="slicerWorkspace" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-3">
+      <div class="lg:col-span-8 bg-[var(--card)] border border-[var(--border)] rounded-xl flex flex-col overflow-hidden min-w-0">
+        <div class="px-3 py-2 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <label class="px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] font-medium cursor-pointer">
+              Upload PNG
+              <input id="slicerFileInput" type="file" accept="image/png,image/webp,image/*" class="hidden" />
+            </label>
+            <button id="autoSliceBtn" class="px-2.5 py-1 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90">Auto Slice</button>
+            <div class="flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[var(--border)] bg-[var(--content)]">
+              <span class="text-[var(--muted-foreground)]">Grid</span>
+              <input id="gridColsInput" type="number" min="1" max="12" value="4" class="w-9 px-1 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] font-mono text-center" />
+              <span>×</span>
+              <input id="gridRowsInput" type="number" min="1" max="12" value="2" class="w-9 px-1 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] font-mono text-center" />
+              <button id="applyGridBtn" class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] font-medium">Apply</button>
+            </div>
+            <button id="manualSliceToolBtn" class="px-2.5 py-1 rounded-lg border border-[var(--border)] font-medium">Manual Select: OFF</button>
+          </div>
+          <button id="clearSlicesBtn" class="text-[var(--muted-foreground)] hover:text-[var(--error)] font-medium">Clear</button>
+        </div>
+
+        <div class="relative checker-bg flex items-center justify-center overflow-auto p-3 select-none" style="min-height: 410px;">
+          <canvas id="slicerCanvas" class="rounded border border-[var(--border)] max-w-full cursor-crosshair"></canvas>
+        </div>
+
+        <div class="px-3 py-1.5 border-t border-[var(--border)] bg-[var(--content)] flex items-center justify-end text-xs text-[var(--muted-foreground)]">
+          <span id="slicerImgMeta" class="font-mono tabular-nums">—</span>
+        </div>
+      </div>
+
+      <!-- Slice Inspector & Visual 3x3 Crosshair Anchor Picker -->
+      <aside class="lg:col-span-4 bg-[var(--card)] border border-[var(--border)] rounded-xl flex flex-col overflow-hidden min-w-0 text-xs">
+        <div class="px-3 py-2 border-b border-[var(--border)] flex items-center justify-between">
+          <span class="font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">Slice &amp; Anchor Point</span>
+          <span id="sliceCountBadge" class="font-mono text-[var(--muted-foreground)]">0 parts</span>
+        </div>
+
+        <div id="sliceInspector" class="p-3 border-b border-[var(--border)] space-y-3 bg-[var(--content)]">
+          <div class="flex items-center gap-2">
+            <input id="sliceNameInput" type="text" placeholder="Nama part..." class="flex-1 px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] font-medium text-xs min-w-0" />
+            <button id="deleteSliceBtn" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] text-[var(--error)] hover:bg-[var(--card)] font-medium">Hapus</button>
+          </div>
+
+          <!-- Visual 3x3 Crosshair Anchor Widget -->
+          <div class="flex items-center gap-3.5">
+            <div class="relative w-[84px] h-[84px] shrink-0 rounded-lg border border-[var(--border)] bg-[var(--card)] select-none" aria-label="Anchor Point 3x3 Grid">
+              <!-- Inner crosshair lines -->
+              <div class="absolute inset-3 pointer-events-none">
+                <div class="absolute left-1/2 top-0 bottom-0 w-px -translate-x-1/2 bg-[var(--border)]"></div>
+                <div class="absolute top-1/2 left-0 right-0 h-px -translate-y-1/2 bg-[var(--border)]"></div>
+                <div class="absolute inset-0 border border-dashed border-[var(--card-border)]"></div>
+              </div>
+              <!-- 9 clickable dots -->
+              <div id="anchorGrid9" class="absolute inset-3"></div>
+            </div>
+            <div class="space-y-1.5 min-w-0 flex-1">
+              <p class="font-semibold text-[var(--foreground)]" id="sliceAnchorLabel">Middle Center</p>
+              <div class="grid grid-cols-2 gap-1.5">
+                <div class="flex items-center bg-[var(--card)] border border-[var(--border)] rounded overflow-hidden">
+                  <span data-sscrub="pivotX" class="s-scrub px-1.5 py-1 font-bold cursor-ew-resize border-r border-[var(--border)]" style="color:#ef4444" title="Drag untuk geser Anchor X">X</span>
+                  <input id="anchorXNum" type="number" step="0.02" min="0" max="1" class="w-full min-w-0 px-1 py-1 bg-transparent font-mono text-right text-xs focus:outline-none" />
+                </div>
+                <div class="flex items-center bg-[var(--card)] border border-[var(--border)] rounded overflow-hidden">
+                  <span data-sscrub="pivotY" class="s-scrub px-1.5 py-1 font-bold cursor-ew-resize border-r border-[var(--border)]" style="color:#22c55e" title="Drag untuk geser Anchor Y">Y</span>
+                  <input id="anchorYNum" type="number" step="0.02" min="0" max="1" class="w-full min-w-0 px-1 py-1 bg-transparent font-mono text-right text-xs focus:outline-none" />
+                </div>
+              </div>
+              <p id="sliceBoundsText" class="font-mono text-[var(--muted-foreground)]">Rect: —</p>
+            </div>
+          </div>
+        </div>
+
+        <div id="sliceList" class="p-2 grid grid-cols-2 gap-2 overflow-y-auto thin-scroll max-h-[250px] flex-1"></div>
+
+        <div class="p-2.5 border-t border-[var(--border)] bg-[var(--content)] flex items-center justify-between gap-2">
+          <button id="resetDemoSheetBtn" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)] font-medium">Reset Demo PNG</button>
+          <button id="goRigBtn" class="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold hover:opacity-90">Lanjut ke Setup / Rig →</button>
+        </div>
+      </aside>
+    </section>
+
+    <!-- ============ 2 & 3. MAIN EDITOR WORKSPACE (RIG + ANIMATE) ============ -->
+    <div id="editorWorkspace" class="space-y-3">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+
+        <!-- Left Panel: Drag-and-Drop Rig Hierarchy / Sprite Parts -->
+        <aside class="lg:col-span-3 bg-[var(--card)] border border-[var(--border)] rounded-xl flex flex-col overflow-hidden min-w-0">
+          <div class="flex border-b border-[var(--border)] text-xs font-medium">
+            <button data-lefttab="hierarchy" class="lefttab-btn flex-1 px-3 py-2 border-b-2 transition-colors">Rig Hierarchy</button>
+            <button data-lefttab="assets" class="lefttab-btn flex-1 px-3 py-2 border-b-2 transition-colors">Sprite Parts</button>
+          </div>
+
+          <div id="panelHierarchyWrap" class="flex flex-col flex-1 min-h-0">
+            <div id="rootDropZone" class="mx-2 mt-2 px-2 py-1 rounded border border-dashed border-[var(--border)] text-center text-xs text-[var(--muted-foreground)] transition-colors">
+              Root
+            </div>
+            <div id="panelHierarchy" class="p-2 space-y-0.5 thin-scroll overflow-y-auto max-h-[340px] lg:max-h-[370px] flex-1"></div>
+          </div>
+
+          <div id="panelAssets" class="p-2.5 hidden thin-scroll overflow-y-auto max-h-[360px] lg:max-h-[400px]">
+            <div id="assetList" class="grid grid-cols-2 gap-2"></div>
+          </div>
+
+          <div class="mt-auto border-t border-[var(--border)] p-2 space-y-1.5 text-xs bg-[var(--content)]">
+            <div class="flex items-center justify-between text-[var(--muted-foreground)] px-1">
+              <span id="boneCountLabel">0 Bones</span>
+              <button id="resetPoseBtn" class="text-[var(--primary)] hover:underline font-medium">Reset Pose</button>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button id="clearRigBtn" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--card)] hover:border-[var(--error)] font-medium">Clear Rig</button>
+              <button id="loadDemoRigBtn" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] font-medium">Demo Robot</button>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Center Panel: 2D Viewport -->
+        <section class="lg:col-span-6 bg-[var(--card)] border border-[var(--border)] rounded-xl flex flex-col overflow-hidden min-w-0">
+          <div class="px-3 py-2 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <button id="toggleBonesBtn" class="px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--content)] font-medium">Bones: ON</button>
+              <button id="toggleIkBtn" class="px-2 py-1 rounded border font-medium">IK Lock: ON</button>
+              <button id="toggleOnionBtn" class="px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--content)] font-medium">Onion: OFF</button>
+              <button id="toggleGizmoBtn" class="px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--content)] font-medium">Gizmo: ON</button>
+            </div>
+            <div class="flex items-center gap-1.5 text-[var(--muted-foreground)]">
+              <span id="zoomReadout" class="font-mono tabular-nums">100%</span>
+              <button id="resetViewBtn" class="px-1.5 py-0.5 rounded border border-[var(--border)] hover:bg-[var(--content)] font-medium text-[var(--foreground)]">Reset View</button>
+            </div>
+          </div>
+
+          <div class="relative checker-bg flex items-center justify-center overflow-hidden select-none" style="height: 396px;">
+            <canvas id="viewportCanvas" class="w-full h-full block"></canvas>
+
+            <!-- Floating 5-Button Gizmo Toolbar INSIDE Viewport -->
+            <div class="absolute top-2.5 left-1/2 -translate-x-1/2 flex items-center gap-1 p-1 rounded-xl bg-[var(--card)] border border-[var(--border)] shadow-sm z-20 max-w-[96%] overflow-x-auto">
+              <button data-tool="transform" class="tool-btn px-2 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1 whitespace-nowrap" title="Transform (1)"><span>✛</span><span>Transform</span></button>
+              <button data-tool="scale" class="tool-btn px-2 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1 whitespace-nowrap" title="Scale (2)"><span>⤢</span><span>Scale</span></button>
+              <button data-tool="rotation" class="tool-btn px-2 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1 whitespace-nowrap" title="Rotation (3)"><span>↻</span><span>Rotation</span></button>
+              <button data-tool="addbone" class="tool-btn px-2 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1 whitespace-nowrap" title="Add Bone (4)"><span>＋</span><span>+ Bone</span></button>
+              <button data-tool="parent" class="tool-btn px-2 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1 whitespace-nowrap" title="Parent (5)"><span>⛓</span><span>Parent</span></button>
+            </div>
+
+            <div id="chainBadge" class="hidden absolute top-14 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-full bg-[var(--success)] text-white text-xs font-medium flex items-center gap-2 whitespace-nowrap z-20">
+              <span id="chainBadgeText"></span>
+              <button id="endChainBtn" class="underline font-semibold">Done</button>
+            </div>
+
+            <div id="parentBadge" class="hidden absolute top-14 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-full bg-[var(--warning)] text-slate-950 text-xs font-semibold flex items-center gap-2 whitespace-nowrap z-20 shadow">
+              <span id="parentBadgeText"></span>
+              <button id="parentMakeRootBtn" class="hidden underline font-bold">Root</button>
+              <button id="endParentBtn" class="underline font-bold">Cancel</button>
+            </div>
+
+            <div class="pointer-events-none absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-md bg-[var(--card)] border border-[var(--border)] text-xs flex items-center gap-2 opacity-95">
+              <span class="w-2 h-2 rounded-full bg-[var(--primary)]"></span>
+              <span id="floatingBoneName" class="font-medium">—</span>
+              <span id="floatingBoneValue" class="font-mono tabular-nums text-[var(--muted-foreground)]"></span>
+            </div>
+
+            <div id="recOverlayBadge" class="hidden pointer-events-none absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-md bg-[var(--error)] text-white text-xs font-semibold flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-white rec-pulse"></span> REC
+            </div>
+          </div>
+
+          <div class="px-3 py-1 border-t border-[var(--border)] bg-[var(--content)] flex items-center justify-end text-xs text-[var(--muted-foreground)]">
+            <span class="font-mono tabular-nums" id="timeReadoutMini">0.00s / 2.00s</span>
+          </div>
+        </section>
+
+        <!-- Right Panel: Inspector -->
+        <aside class="lg:col-span-3 bg-[var(--card)] border border-[var(--border)] rounded-xl flex flex-col overflow-hidden min-w-0">
+          <div class="px-3 py-2 border-b border-[var(--border)] flex items-center justify-between">
+            <span class="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">Inspector</span>
+          </div>
+
+          <div class="p-3 space-y-3 text-xs overflow-y-auto thin-scroll flex-1">
+            <!-- Name & Parent -->
+            <div class="space-y-1 pb-2.5 border-b border-[var(--card-border)]">
+              <div class="flex items-center gap-1.5">
+                <input id="inspNameInput" type="text" class="flex-1 px-2 py-1 rounded-md bg-[var(--content)] border border-[var(--border)] font-semibold text-xs min-w-0 focus:outline-none focus:border-[var(--primary)]" />
+                <button id="deleteBoneBtn" class="px-2 py-1 rounded-md border border-[var(--border)] text-[var(--error)] hover:bg-[var(--content)] font-medium">Hapus</button>
+              </div>
+              <p id="inspParent" class="text-[var(--muted-foreground)] truncate">↳ Root Node</p>
+            </div>
+
+            <!-- Transform X | Y -->
+            <div class="space-y-1.5 pb-2.5 border-b border-[var(--card-border)]">
+              <div class="flex items-center justify-between">
+                <span class="font-semibold text-[var(--muted-foreground)] uppercase tracking-wide">Transform (px)</span>
+                <button id="keyPosBtn" class="px-1.5 py-0.5 rounded border border-[var(--border)] hover:bg-[var(--content)] text-[var(--warning)] font-semibold">◆+</button>
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <div class="flex items-center bg-[var(--content)] border border-[var(--border)] rounded-md overflow-hidden focus-within:border-[var(--primary)]">
+                  <span data-scrub="posX" class="scrub-lbl px-1.5 py-1 font-bold cursor-ew-resize select-none border-r border-[var(--border)]" style="color:#ef4444">X</span>
+                  <input id="posXNum" type="number" step="1" class="w-full min-w-0 px-1 py-1 bg-transparent font-mono text-xs text-right tabular-nums focus:outline-none" />
+                  <button type="button" data-reset="posX" class="rst-btn hidden px-1 py-1 text-[var(--muted-foreground)] hover:text-[var(--primary)] font-bold shrink-0">↺</button>
+                </div>
+                <div class="flex items-center bg-[var(--content)] border border-[var(--border)] rounded-md overflow-hidden focus-within:border-[var(--primary)]">
+                  <span data-scrub="posY" class="scrub-lbl px-1.5 py-1 font-bold cursor-ew-resize select-none border-r border-[var(--border)]" style="color:#22c55e">Y</span>
+                  <input id="posYNum" type="number" step="1" class="w-full min-w-0 px-1 py-1 bg-transparent font-mono text-xs text-right tabular-nums focus:outline-none" />
+                  <button type="button" data-reset="posY" class="rst-btn hidden px-1 py-1 text-[var(--muted-foreground)] hover:text-[var(--primary)] font-bold shrink-0">↺</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Rotation | Z-Offset -->
+            <div class="space-y-1.5 pb-2.5 border-b border-[var(--card-border)]">
+              <div class="flex items-center justify-between">
+                <span class="font-semibold text-[var(--muted-foreground)] uppercase tracking-wide">Rotation / Layer</span>
+                <button id="keyRotBtn" class="px-1.5 py-0.5 rounded border border-[var(--border)] hover:bg-[var(--content)] text-[var(--warning)] font-semibold">◆+</button>
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <div class="flex items-center bg-[var(--content)] border border-[var(--border)] rounded-md overflow-hidden focus-within:border-[var(--primary)]">
+                  <span data-scrub="rot" class="scrub-lbl px-1.5 py-1 font-bold cursor-ew-resize select-none border-r border-[var(--border)]" style="color:#f59e0b">°</span>
+                  <input id="rotNum" type="number" step="1" class="w-full min-w-0 px-1 py-1 bg-transparent font-mono text-xs text-right tabular-nums focus:outline-none" />
+                  <button type="button" data-reset="rot" class="rst-btn hidden px-1 py-1 text-[var(--muted-foreground)] hover:text-[var(--primary)] font-bold shrink-0">↺</button>
+                </div>
+                <div class="flex items-center bg-[var(--content)] border border-[var(--border)] rounded-md overflow-hidden focus-within:border-[var(--primary)]">
+                  <span data-scrub="z" class="scrub-lbl px-1.5 py-1 font-bold cursor-ew-resize select-none border-r border-[var(--border)] text-[var(--muted-foreground)]">Z</span>
+                  <input id="zNum" type="number" step="1" class="w-full min-w-0 px-1 py-1 bg-transparent font-mono text-xs text-right tabular-nums focus:outline-none" />
+                  <button type="button" data-reset="z" class="rst-btn hidden px-1 py-1 text-[var(--muted-foreground)] hover:text-[var(--primary)] font-bold shrink-0">↺</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Scale X | Y | Z -->
+            <div class="space-y-1.5 pb-2.5 border-b border-[var(--card-border)]">
+              <div class="flex items-center justify-between">
+                <span class="font-semibold text-[var(--muted-foreground)] uppercase tracking-wide">Scale (×)</span>
+                <button id="keyScaleBtn" class="px-1.5 py-0.5 rounded border border-[var(--border)] hover:bg-[var(--content)] text-[var(--warning)] font-semibold">◆+</button>
+              </div>
+              <div class="grid grid-cols-3 gap-1">
+                <div class="flex items-center bg-[var(--content)] border border-[var(--border)] rounded-md overflow-hidden focus-within:border-[var(--primary)]">
+                  <span data-scrub="scaleX" class="scrub-lbl px-1 py-1 font-bold cursor-ew-resize select-none border-r border-[var(--border)]" style="color:#ef4444">X</span>
+                  <input id="scaleXNum" type="number" step="0.05" class="w-full min-w-0 px-0.5 py-1 bg-transparent font-mono text-xs text-right tabular-nums focus:outline-none" />
+                  <button type="button" data-reset="scaleX" class="rst-btn hidden pr-1 py-1 text-[var(--muted-foreground)] hover:text-[var(--primary)] font-bold shrink-0">↺</button>
+                </div>
+                <div class="flex items-center bg-[var(--content)] border border-[var(--border)] rounded-md overflow-hidden focus-within:border-[var(--primary)]">
+                  <span data-scrub="scaleY" class="scrub-lbl px-1 py-1 font-bold cursor-ew-resize select-none border-r border-[var(--border)]" style="color:#22c55e">Y</span>
+                  <input id="scaleYNum" type="number" step="0.05" class="w-full min-w-0 px-0.5 py-1 bg-transparent font-mono text-xs text-right tabular-nums focus:outline-none" />
+                  <button type="button" data-reset="scaleY" class="rst-btn hidden pr-1 py-1 text-[var(--muted-foreground)] hover:text-[var(--primary)] font-bold shrink-0">↺</button>
+                </div>
+                <div class="flex items-center bg-[var(--content)] border border-[var(--border)] rounded-md overflow-hidden focus-within:border-[var(--primary)]">
+                  <span data-scrub="scaleZ" class="scrub-lbl px-1 py-1 font-bold cursor-ew-resize select-none border-r border-[var(--border)]" style="color:#3b82f6">Z</span>
+                  <input id="scaleZNum" type="number" step="0.05" class="w-full min-w-0 px-0.5 py-1 bg-transparent font-mono text-xs text-right tabular-nums focus:outline-none" />
+                  <button type="button" data-reset="scaleZ" class="rst-btn hidden pr-1 py-1 text-[var(--muted-foreground)] hover:text-[var(--primary)] font-bold shrink-0">↺</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Bone Length (px) -->
+            <div class="space-y-1">
+              <span class="font-semibold text-[var(--muted-foreground)] uppercase tracking-wide block">Bone Length (px)</span>
+              <div class="flex items-center bg-[var(--content)] border border-[var(--border)] rounded-md overflow-hidden focus-within:border-[var(--primary)]">
+                <span data-scrub="boneLen" class="scrub-lbl px-2 py-1 font-bold cursor-ew-resize select-none border-r border-[var(--border)]" style="color:#06b6d4">L</span>
+                <input id="boneLenNum" type="number" min="0" max="220" step="1" class="w-full min-w-0 px-1.5 py-1 bg-transparent font-mono text-xs text-right tabular-nums focus:outline-none" />
+                <button type="button" data-reset="boneLen" class="rst-btn hidden px-1.5 py-1 text-[var(--muted-foreground)] hover:text-[var(--primary)] font-bold shrink-0">↺</button>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <!-- Bottom Panel: AnimationPlayer Timeline -->
+      <section id="timelinePanel" class="bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden">
+        <div class="px-3 py-2 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-semibold text-[var(--muted-foreground)] uppercase tracking-wide">AnimationPlayer</span>
+            <!-- Custom Styled Animation Dropdown -->
+            <button id="animDropdownBtn" type="button" class="px-2.5 py-1 rounded-lg bg-[var(--content)] border border-[var(--border)] hover:border-[var(--primary)] font-medium text-xs flex items-center gap-2 min-w-[116px] justify-between transition-colors">
+              <span id="animDropdownLabel" class="truncate">Wave</span>
+              <span class="text-[var(--muted-foreground)] leading-none">▾</span>
+            </button>
+            <div class="flex items-center gap-1 bg-[var(--content)] border border-[var(--border)] rounded-lg p-0.5">
+              <button id="playBtn" class="px-2.5 py-1 rounded font-medium hover:bg-[var(--card)]">▶ Play</button>
+              <button id="stopBtn" class="px-2 py-1 rounded hover:bg-[var(--card)]">■ Stop</button>
+            </div>
+            <button id="recBtn" class="px-2.5 py-1 rounded-lg border font-semibold flex items-center gap-1.5">
+              <span id="recDot" class="w-2.5 h-2.5 rounded-full bg-[var(--error)]"></span> REC
+            </button>
+            <button id="addKeyBtn" class="px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--content)] hover:bg-[var(--card)] font-medium text-[var(--warning)]">◆ + Key Pose</button>
+            <button id="delKeyBtn" class="px-2 py-1 rounded-lg border border-[var(--border)] hover:bg-[var(--content)] text-[var(--muted-foreground)]">Hapus Key</button>
+            <span id="keySelBadge" class="hidden px-2 py-0.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-medium">0◆</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-[var(--muted-foreground)]">
+            <label class="flex items-center gap-1 cursor-pointer"><input id="loopCheck" type="checkbox" checked class="accent-[var(--primary)]" /> Loop</label>
+            <div class="flex items-center gap-1 font-mono tabular-nums px-2 py-0.5 rounded bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]">
+              <span id="curTimeLabel" class="w-10 text-right">0.45s</span>
+              <span class="text-[var(--muted-foreground)]">|</span>
+              <span class="text-[var(--warning)] font-semibold">End</span>
+              <input id="playEndInput" type="number" step="0.1" min="0.1" max="30" value="2.0" class="w-11 px-1 py-0 bg-[var(--card)] border border-[var(--border)] rounded text-center text-xs focus:outline-none focus:border-[var(--primary)]" />
+              <span class="text-[var(--muted-foreground)]">/</span>
+              <span class="text-[var(--muted-foreground)]">Dur</span>
+              <input id="durationInput" type="number" step="0.1" min="0.2" max="30" value="2.0" class="w-11 px-1 py-0 bg-[var(--card)] border border-[var(--border)] rounded text-center text-xs focus:outline-none focus:border-[var(--primary)]" />
+              <span class="text-[var(--muted-foreground)]">s</span>
+            </div>
+          </div>
+        </div>
+        <div class="overflow-x-auto thin-scroll max-h-[220px]">
+          <div class="min-w-[680px]">
+            <div class="flex border-b border-[var(--border)] bg-[var(--content)] select-none sticky top-0 z-20">
+              <div class="w-44 shrink-0 px-3 py-1.5 text-xs font-medium text-[var(--muted-foreground)] border-r border-[var(--border)]">Track</div>
+              <div id="timelineRuler" class="relative flex-1 h-7 cursor-ew-resize"></div>
+            </div>
+            <div id="timelineTracksWrap" class="relative select-none">
+              <div id="timelineTracks" class="divide-y divide-[var(--card-border)]"></div>
+              <div id="tlRangeOverlay" class="hidden pointer-events-none absolute top-0 bottom-0 left-44 right-0 z-[2]">
+                <div id="tlRangeBlock" class="absolute" style="background:rgba(59,130,246,0.20); border-left:2px solid var(--warning); border-right:2px solid var(--primary); border-top:1px solid rgba(59,130,246,0.55); border-bottom:1px solid rgba(59,130,246,0.55);"></div>
+              </div>
+              <div id="timelineMarqueeBox" class="marquee-box hidden"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ============ EXPORT SPRITE SHEET ============ -->
+    <section id="exportWorkspace" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-3">
+      <aside class="lg:col-span-3 bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-3 text-xs">
+        <div class="pb-2 border-b border-[var(--border)]">
+          <h2 class="font-semibold text-sm">Sprite Sheet</h2>
+        </div>
+        <div class="space-y-1">
+          <label for="expAnimSelect" class="font-medium block">Animasi</label>
+          <select id="expAnimSelect" class="w-full px-2 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)]">
+            <option value="wave">Wave</option>
+            <option value="walk">Walk</option>
+            <option value="idle">Idle</option>
+          </select>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="space-y-1 block"><span class="font-medium block">Frames</span><input id="expFrames" type="number" min="2" max="24" value="8" class="w-full px-2 py-1 rounded bg-[var(--content)] border border-[var(--border)] font-mono" /></label>
+          <label class="space-y-1 block"><span class="font-medium block">Padding (px)</span><input id="expPad" type="number" min="0" max="24" value="8" class="w-full px-2 py-1 rounded bg-[var(--content)] border border-[var(--border)] font-mono" /></label>
+        </div>
+        <div class="space-y-1">
+          <label for="expLayout" class="font-medium block">Layout</label>
+          <select id="expLayout" class="w-full px-2 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)]">
+            <option value="grid">Grid (4 kolom)</option>
+            <option value="strip">Horizontal Strip</option>
+          </select>
+        </div>
+        <p id="expMetaSummary" class="p-2 rounded-lg bg-[var(--content)] border border-[var(--card-border)] font-mono text-[var(--muted-foreground)]">—</p>
+        <button id="downloadSheetBtn" class="w-full py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold hover:opacity-90">Download PNG</button>
+      </aside>
+      <div class="lg:col-span-9 space-y-3 min-w-0">
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden">
+          <div class="px-3 py-2 border-b border-[var(--border)] flex items-center justify-between text-xs">
+            <span class="font-semibold">Sprite Sheet Preview</span>
+            <span id="expResolutionBadge" class="font-mono text-[var(--muted-foreground)]">—</span>
+          </div>
+          <div class="p-4 checker-bg overflow-x-auto flex items-center justify-center min-h-[250px]">
+            <canvas id="spriteSheetCanvas" class="rounded border border-[var(--border)] max-w-full"></canvas>
+          </div>
+        </div>
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden">
+          <div class="px-3 py-1.5 border-b border-[var(--border)] flex items-center gap-1 text-xs">
+            <button data-metatab="json" class="metatab-btn px-2.5 py-1 rounded font-medium">JSON</button>
+            <button data-metatab="csv" class="metatab-btn px-2.5 py-1 rounded font-medium">CSV</button>
+          </div>
+          <pre id="metaPreviewBox" class="p-3 m-0 text-xs font-mono bg-[var(--content)] overflow-x-auto thin-scroll max-h-[190px] text-[var(--code-foreground)]"></pre>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- RIGHT-CLICK CONTEXT MENU (Rig Hierarchy & Viewport Bones/Sprites) -->
+  <div id="contextMenu" class="hidden fixed z-50 w-48 rounded-lg bg-[var(--card)] border border-[var(--border)] shadow-xl py-1 text-xs select-none">
+    <div id="ctxHeader" class="px-2.5 py-1 font-semibold text-[var(--muted-foreground)] border-b border-[var(--card-border)] truncate">Bone</div>
+    <button data-ctx="rename" class="ctx-item w-full px-2.5 py-1.5 text-left hover:bg-[var(--content)] flex justify-between"><span>Rename</span><span class="text-[var(--muted-foreground)] font-mono">F2</span></button>
+    <button data-ctx="addchild" class="ctx-item w-full px-2.5 py-1.5 text-left hover:bg-[var(--content)]">＋ Add Child Bone</button>
+    <button data-ctx="unparent" class="ctx-item w-full px-2.5 py-1.5 text-left hover:bg-[var(--content)]">↖ Unparent (Root)</button>
+    <div class="my-1 border-t border-[var(--card-border)]"></div>
+    <button data-ctx="cut" class="ctx-item w-full px-2.5 py-1.5 text-left hover:bg-[var(--content)] flex justify-between"><span>Cut</span><span class="text-[var(--muted-foreground)] font-mono">Ctrl+X</span></button>
+    <button data-ctx="copy" class="ctx-item w-full px-2.5 py-1.5 text-left hover:bg-[var(--content)] flex justify-between"><span>Copy</span><span class="text-[var(--muted-foreground)] font-mono">Ctrl+C</span></button>
+    <button data-ctx="paste" class="ctx-item w-full px-2.5 py-1.5 text-left hover:bg-[var(--content)] flex justify-between"><span>Paste as Child</span><span class="text-[var(--muted-foreground)] font-mono">Ctrl+V</span></button>
+    <button data-ctx="duplicate" class="ctx-item w-full px-2.5 py-1.5 text-left hover:bg-[var(--content)] flex justify-between"><span>Duplicate</span><span class="text-[var(--muted-foreground)] font-mono">Ctrl+D</span></button>
+    <div class="my-1 border-t border-[var(--card-border)]"></div>
+    <button data-ctx="toggleVis" class="ctx-item w-full px-2.5 py-1.5 text-left hover:bg-[var(--content)]">Hide / Show</button>
+    <button data-ctx="resetTf" class="ctx-item w-full px-2.5 py-1.5 text-left hover:bg-[var(--content)]">Reset Transform</button>
+    <button data-ctx="delete" class="ctx-item w-full px-2.5 py-1.5 text-left hover:bg-[var(--content)] text-[var(--error)] flex justify-between"><span>Delete</span><span class="font-mono">Del</span></button>
+  </div>
+
+  <!-- RIGHT-CLICK CONTEXT MENU (Timeline Keyframes & Lanes) -->
+  <div id="keyContextMenu" class="hidden fixed z-50 w-52 rounded-lg bg-[var(--card)] border border-[var(--border)] shadow-xl py-1 text-xs select-none">
+    <div id="keyCtxHeader" class="px-2.5 py-1 font-semibold text-[var(--muted-foreground)] border-b border-[var(--card-border)] truncate">Keyframe</div>
+    <button data-kctx="jump" class="kctx-item w-full px-2.5 py-1.5 text-left hover:bg-[var(--content)]">⌖ Jump Playhead</button>
+    <div class="my-1 border-t border-[var(--card-border)]"></div>
+    <button data-kctx="cut" class="kctx-item w-full px-2.5 py-1.5 text-left hover:bg-[var(--content)] flex justify-between"><span>Cut</span><span class="text-[var(--muted-foreground)] font-mono">Ctrl+X</span></button>
+    <button data-kctx="copy" class="kctx-item w-full px-2.5 py-1.5 text-left hover:bg-[var(--content)] flex justify-between"><span>Copy</span><span class="text-[var(--muted-foreground)] font-mono">Ctrl+C</span></button>
+    <button data-kctx="paste" class="kctx-item w-full px-2.5 py-1.5 text-left hover:bg-[var(--content)] flex justify-between"><span id="kctxPasteLabel">Paste at Playhead</span><span class="text-[var(--muted-foreground)] font-mono">Ctrl+V</span></button>
+    <button data-kctx="duplicate" class="kctx-item w-full px-2.5 py-1.5 text-left hover:bg-[var(--content)] flex justify-between"><span>Duplicate</span><span class="text-[var(--muted-foreground)] font-mono">Ctrl+D</span></button>
+    <div class="my-1 border-t border-[var(--card-border)]"></div>
+    <button data-kctx="selectAll" class="kctx-item w-full px-2.5 py-1.5 text-left hover:bg-[var(--content)] flex justify-between"><span>Select All Keys</span><span class="text-[var(--muted-foreground)] font-mono">Ctrl+A</span></button>
+    <button data-kctx="delete" class="kctx-item w-full px-2.5 py-1.5 text-left hover:bg-[var(--content)] text-[var(--error)] flex justify-between"><span>Delete</span><span class="font-mono">Del</span></button>
+  </div>
+
+  <!-- CUSTOM ANIMATION DROPDOWN POPOVER -->
+  <div id="animDropdownMenu" class="hidden fixed z-50 w-56 rounded-lg bg-[var(--card)] border border-[var(--border)] shadow-xl py-1 text-xs select-none"></div>
+
+  <!-- CREATE NEW ANIMATION MODAL -->
+  <div id="newAnimModal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div class="w-full max-w-xs rounded-xl bg-[var(--card)] border border-[var(--border)] shadow-2xl p-4 space-y-3 text-xs">
+      <div class="flex items-center justify-between">
+        <span class="font-semibold text-sm">New Animation</span>
+        <button id="closeNewAnimBtn" type="button" class="px-1.5 py-0.5 rounded hover:bg-[var(--content)] text-[var(--muted-foreground)]">✕</button>
+      </div>
+      <label class="block space-y-1">
+        <span class="font-medium text-[var(--muted-foreground)]">Name</span>
+        <input id="newAnimNameInput" type="text" placeholder="Jump, Attack, Run..." maxlength="28" class="w-full px-2.5 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)] text-xs focus:outline-none focus:border-[var(--primary)]" />
+      </label>
+      <label class="block space-y-1">
+        <span class="font-medium text-[var(--muted-foreground)]">Duration (s)</span>
+        <input id="newAnimDurInput" type="number" step="0.1" min="0.2" max="30" value="2.0" class="w-full px-2.5 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)] font-mono text-xs focus:outline-none focus:border-[var(--primary)]" />
+      </label>
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button id="cancelNewAnimBtn" type="button" class="px-3 py-1.5 rounded-lg border border-[var(--border)] hover:bg-[var(--content)] font-medium">Cancel</button>
+        <button id="confirmNewAnimBtn" type="button" class="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold hover:opacity-90">Create</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FLOATING TRANSIENT TOAST -->
+  <div id="toastFloat" class="hidden pointer-events-none fixed bottom-4 right-4 z-50 px-3 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] shadow-lg text-xs font-medium text-[var(--primary)]"></div>
+
+  <script>
+    const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+    const getThemeColor = (name, fb) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fb;
+    const AXIS_X = '#ef4444', AXIS_Y = '#22c55e', AXIS_Z = '#3b82f6', ROT_COLOR = '#f59e0b';
+
+    function drawRoundRect(ctx, x, y, w, h, r) {
+      ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+    }
+
+    function drawBuiltinPart(ctx, partKey, isGhost = false) {
+      ctx.save(); if (isGhost) ctx.globalAlpha = 0.24;
+      const body = isGhost ? getThemeColor('--primary', '#3b82f6') : '#4f7cac';
+      const dark = isGhost ? getThemeColor('--primary', '#3b82f6') : '#2e4a69';
+      const light = isGhost ? getThemeColor('--primary', '#3b82f6') : '#d7e3f4';
+      const visor = '#38bdf8', joint = '#f59e0b';
+      ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1.5;
+      if (partKey === 'pelvis') { drawRoundRect(ctx,-20,-10,40,22,8); ctx.fillStyle=dark; ctx.fill(); ctx.stroke(); drawRoundRect(ctx,-8,-4,16,10,3); ctx.fillStyle=joint; ctx.fill(); }
+      else if (partKey === 'torso') { drawRoundRect(ctx,-24,-54,48,56,12); ctx.fillStyle=body; ctx.fill(); ctx.stroke(); drawRoundRect(ctx,-16,-42,32,22,6); ctx.fillStyle=light; ctx.fill(); ctx.beginPath(); ctx.arc(0,-31,6,0,Math.PI*2); ctx.fillStyle=visor; ctx.fill(); }
+      else if (partKey === 'head') { drawRoundRect(ctx,-6,-6,12,12,3); ctx.fillStyle=dark; ctx.fill(); drawRoundRect(ctx,-21,-44,42,40,14); ctx.fillStyle=light; ctx.fill(); ctx.stroke(); drawRoundRect(ctx,-14,-30,28,12,5); ctx.fillStyle='#0f172a'; ctx.fill(); ctx.fillStyle=visor; drawRoundRect(ctx,-10,-27,8,6,2); ctx.fill(); drawRoundRect(ctx,2,-27,8,6,2); ctx.fill(); ctx.beginPath(); ctx.moveTo(0,-44); ctx.lineTo(0,-56); ctx.lineWidth=2.5; ctx.stroke(); ctx.beginPath(); ctx.arc(0,-58,4,0,Math.PI*2); ctx.fillStyle=joint; ctx.fill(); }
+      else if (partKey === 'upper_arm_l' || partKey === 'upper_arm_r') { drawRoundRect(ctx,-9,-6,18,44,8); ctx.fillStyle=partKey.endsWith('_l')?dark:body; ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(0,0,6,0,Math.PI*2); ctx.fillStyle=light; ctx.fill(); }
+      else if (partKey === 'forearm_l' || partKey === 'forearm_r') { drawRoundRect(ctx,-8,-5,16,36,7); ctx.fillStyle=light; ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(0,34,8,0,Math.PI*2); ctx.fillStyle=joint; ctx.fill(); ctx.stroke(); }
+      else if (partKey === 'thigh_l' || partKey === 'thigh_r') { drawRoundRect(ctx,-10,-6,20,50,8); ctx.fillStyle=partKey.endsWith('_l')?dark:body; ctx.fill(); ctx.stroke(); }
+      else if (partKey === 'shin_l' || partKey === 'shin_r') { drawRoundRect(ctx,-8,-5,16,44,6); ctx.fillStyle=light; ctx.fill(); ctx.stroke(); drawRoundRect(ctx,-9,36,26,13,5); ctx.fillStyle=dark; ctx.fill(); ctx.stroke(); }
+      ctx.restore();
+    }
+
+    function createDemoSpriteSheetCanvas() {
+      const c = document.createElement('canvas'); c.width = 520; c.height = 300;
+      const ctx = c.getContext('2d');
+      [['head',70,112],['torso',190,110],['pelvis',310,85],['upper_arm_r',430,62],['forearm_r',70,205],['thigh_r',190,205],['shin_r',310,205]].forEach(([k,x,y]) => {
+        ctx.save(); ctx.translate(x, y); drawBuiltinPart(ctx, k, false); ctx.restore();
+      });
+      return c;
+    }
+
+    const INITIAL_BONES = [
+      { id:'pelvis', name:'Pelvis (Root)', parent:null, restX:0, restY:0, x:0, y:0, length:0, restLength:0, tipAngle:Math.PI/2, restRot:0, rot:0, restScaleX:1, restScaleY:1, scaleX:1, scaleY:1, z:0, visible:true, builtinPart:'pelvis', spriteId:null },
+      { id:'thigh_l', name:'Thigh_L', parent:'pelvis', restX:-13, restY:8, x:-13, y:8, length:42, restLength:42, tipAngle:Math.PI/2, restRot:6, rot:6, restScaleX:1, restScaleY:1, scaleX:1, scaleY:1, z:0, visible:true, builtinPart:'thigh_l', spriteId:null },
+      { id:'shin_l', name:'Shin_L', parent:'thigh_l', restX:0, restY:42, x:0, y:42, length:42, restLength:42, tipAngle:Math.PI/2, restRot:-4, rot:-4, restScaleX:1, restScaleY:1, scaleX:1, scaleY:1, z:0, visible:true, builtinPart:'shin_l', spriteId:null },
+      { id:'thigh_r', name:'Thigh_R', parent:'pelvis', restX:13, restY:8, x:13, y:8, length:42, restLength:42, tipAngle:Math.PI/2, restRot:-6, rot:-6, restScaleX:1, restScaleY:1, scaleX:1, scaleY:1, z:0, visible:true, builtinPart:'thigh_r', spriteId:null },
+      { id:'shin_r', name:'Shin_R', parent:'thigh_r', restX:0, restY:42, x:0, y:42, length:42, restLength:42, tipAngle:Math.PI/2, restRot:4, rot:4, restScaleX:1, restScaleY:1, scaleX:1, scaleY:1, z:0, visible:true, builtinPart:'shin_r', spriteId:null },
+      { id:'torso', name:'Torso', parent:'pelvis', restX:0, restY:-12, x:0, y:-12, length:58, restLength:58, tipAngle:-Math.PI/2, restRot:0, rot:0, restScaleX:1, restScaleY:1, scaleX:1, scaleY:1, z:0, visible:true, builtinPart:'torso', spriteId:null },
+      { id:'upper_arm_l', name:'UpperArm_L', parent:'torso', restX:-24, restY:-44, x:-24, y:-44, length:34, restLength:34, tipAngle:Math.PI/2, restRot:18, rot:18, restScaleX:1, restScaleY:1, scaleX:1, scaleY:1, z:0, visible:true, builtinPart:'upper_arm_l', spriteId:null },
+      { id:'forearm_l', name:'Forearm_L', parent:'upper_arm_l', restX:0, restY:34, x:0, y:34, length:30, restLength:30, tipAngle:Math.PI/2, restRot:-12, rot:-12, restScaleX:1, restScaleY:1, scaleX:1, scaleY:1, z:0, visible:true, builtinPart:'forearm_l', spriteId:null },
+      { id:'head', name:'Head', parent:'torso', restX:0, restY:-60, x:0, y:-60, length:34, restLength:34, tipAngle:-Math.PI/2, restRot:0, rot:0, restScaleX:1, restScaleY:1, scaleX:1, scaleY:1, z:0, visible:true, builtinPart:'head', spriteId:null },
+      { id:'upper_arm_r', name:'UpperArm_R', parent:'torso', restX:24, restY:-44, x:24, y:-44, length:34, restLength:34, tipAngle:Math.PI/2, restRot:-30, rot:-30, restScaleX:1, restScaleY:1, scaleX:1, scaleY:1, z:0, visible:true, builtinPart:'upper_arm_r', spriteId:null },
+      { id:'forearm_r', name:'Forearm_R', parent:'upper_arm_r', restX:0, restY:34, x:0, y:34, length:30, restLength:30, tipAngle:Math.PI/2, restRot:-25, rot:-25, restScaleX:1, restScaleY:1, scaleX:1, scaleY:1, z:0, visible:true, builtinPart:'forearm_r', spriteId:null }
+    ];
+
+    const ANIMATIONS = {
+      wave: { name:'Wave', duration:2.0, playEnd:2.0, tracks:{
+        torso:[{t:0,v:-2},{t:1,v:4},{t:2,v:-2}], head:[{t:0,v:-4},{t:1,v:6},{t:2,v:-4}],
+        upper_arm_r:[{t:0,v:-24},{t:0.45,v:-122},{t:1.55,v:-122},{t:2,v:-24}],
+        forearm_r:[{t:0,v:-10},{t:0.45,v:-36},{t:0.72,v:18},{t:1,v:-40},{t:1.28,v:18},{t:1.55,v:-36},{t:2,v:-10}],
+        upper_arm_l:[{t:0,v:14},{t:1,v:22},{t:2,v:14}], forearm_l:[{t:0,v:-10},{t:1,v:-18},{t:2,v:-10}]
+      }, posTracks:{}, scaleTracks:{} },
+      walk: { name:'Walk', duration:1.2, playEnd:1.2, tracks:{
+        torso:[{t:0,v:5},{t:0.6,v:8},{t:1.2,v:5}],
+        thigh_l:[{t:0,v:32},{t:0.6,v:-28},{t:1.2,v:32}], shin_l:[{t:0,v:-10},{t:0.3,v:-42},{t:0.6,v:-6},{t:0.9,v:-16},{t:1.2,v:-10}],
+        thigh_r:[{t:0,v:-28},{t:0.6,v:32},{t:1.2,v:-28}], shin_r:[{t:0,v:-6},{t:0.3,v:-16},{t:0.6,v:-10},{t:0.9,v:-42},{t:1.2,v:-6}],
+        upper_arm_l:[{t:0,v:-28},{t:0.6,v:30},{t:1.2,v:-28}], upper_arm_r:[{t:0,v:30},{t:0.6,v:-28},{t:1.2,v:30}]
+      }, posTracks:{}, scaleTracks:{} },
+      idle: { name:'Idle', duration:2.0, playEnd:2.0, tracks:{
+        torso:[{t:0,v:0},{t:1,v:3},{t:2,v:0}], head:[{t:0,v:0},{t:1,v:-4},{t:2,v:0}],
+        upper_arm_l:[{t:0,v:14},{t:1,v:20},{t:2,v:14}], upper_arm_r:[{t:0,v:-14},{t:1,v:-20},{t:2,v:-14}]
+      }, posTracks:{}, scaleTracks:{} }
+    };
+
+    const BUILTIN_ANIM_IDS = new Set(['wave', 'walk', 'idle']);
+    const ANIM_STORAGE_KEY = 'bonesprite_custom_anims_v1';
+    function saveAnimations() {
+      try {
+        const custom = {};
+        Object.entries(ANIMATIONS).forEach(([id, data]) => {
+          if (!BUILTIN_ANIM_IDS.has(id)) custom[id] = data;
+        });
+        localStorage.setItem(ANIM_STORAGE_KEY, JSON.stringify(custom));
+      } catch (_) {}
+    }
+    function loadSavedAnimations() {
+      try {
+        const raw = localStorage.getItem(ANIM_STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        Object.entries(parsed || {}).forEach(([id, data]) => {
+          if (data && typeof data === 'object' && data.name) {
+            ANIMATIONS[id] = {
+              name: String(data.name),
+              duration: clamp(Number(data.duration) || 2.0, 0.2, 30),
+              playEnd: clamp(Number(data.playEnd ?? data.duration) || 2.0, 0.1, clamp(Number(data.duration) || 2.0, 0.2, 30)),
+              tracks: data.tracks || {},
+              posTracks: data.posTracks || {},
+              scaleTracks: data.scaleTracks || {}
+            };
+          }
+        });
+      } catch (_) {}
+    }
+    loadSavedAnimations();
+
+    const PIVOT_PRESETS = [
+      { x:0, y:0, name:'Top Left' }, { x:0.5, y:0, name:'Top Center' }, { x:1, y:0, name:'Top Right' },
+      { x:0, y:0.5, name:'Middle Left' }, { x:0.5, y:0.5, name:'Middle Center' }, { x:1, y:0.5, name:'Middle Right' },
+      { x:0, y:1, name:'Bottom Left' }, { x:0.5, y:1, name:'Bottom Center' }, { x:1, y:1, name:'Bottom Right' }
+    ];
+
+    const state = {
+      mode: 'rig', // open directly on Setup/Rig to showcase drag-drop hierarchy, scrubby inspector, pan, context menu!
+      activeTool: 'transform',
+      leftTab: 'hierarchy',
+      metaTab: 'json',
+      sheetCanvas: createDemoSpriteSheetCanvas(),
+      slices: [],
+      selectedSliceId: null,
+      manualSliceMode: false,
+      slicerDrag: null,
+      sliceCounter: 1,
+      boneCounter: 1,
+      bones: JSON.parse(JSON.stringify(INITIAL_BONES)),
+      selectedBoneId: 'shin_l',
+      selectedBoneIds: new Set(['shin_l']),
+      selectedKeys: new Set(),  // `${boneId}|${t.toFixed(2)}`
+      clipboardKeys: null,      // copied keyframes [{ track, boneId, dt, data }]
+      keyCtxBoneId: null,
+      keyCtxTime: 0,
+      keyCtxHasKey: false,
+      lastFocusPane: 'viewport', // 'viewport' | 'timeline'
+      marqueeVP: null,
+      tlMarquee: null,
+      keyDrag: null,
+      chainParentId: null,
+      parentSourceId: null,
+      parentHoverId: null,
+      parentDragging: false,
+      clipboardBones: null,   // subtree copy/cut clipboard
+      ctxTargetBoneId: null,
+      draggedBoneId: null,
+      cursorVP: null,
+      panX: 0, panY: 0, zoom: 1.0,
+      panning: false, panStart: null,
+      currentAnimId: 'wave',
+      time: 0.45,
+      playing: false,
+      recording: true,
+      loop: true,
+      ikLock: true,
+      showBones: true,
+      showGizmo: true,
+      showOnion: false,
+      easing: 'easeInOut',
+      hoverHandle: null,
+      drag: null,
+      scrubbing: false,
+      lastFrameTs: 0,
+      toastTimeout: null
+    };
+
+    const boneMap = () => Object.fromEntries(state.bones.map(b => [b.id, b]));
+    const sliceMap = () => Object.fromEntries(state.slices.map(s => [s.id, s]));
+    const currentAnim = () => ANIMATIONS[state.currentAnimId];
+    const getPlayEnd = (anim = currentAnim()) => clamp(anim.playEnd ?? anim.duration, 0.1, anim.duration);
+    let lastWorld = {}, lastVP = { cx: 300, cy: 220 };
+
+    // ---------- Undo / Redo Snapshot History ----------
+    const history = { undo: [], redo: [], max: 45 };
+    function captureSnapshot() {
+      return JSON.stringify({
+        bones: state.bones,
+        animations: ANIMATIONS,
+        selectedBoneId: state.selectedBoneId,
+        selectedBoneIds: [...state.selectedBoneIds],
+        selectedKeys: [...state.selectedKeys]
+      });
+    }
+    function updateHistoryButtons() {
+      const ub = document.getElementById('undoBtn'), rb = document.getElementById('redoBtn');
+      if (ub) ub.disabled = !history.undo.length;
+      if (rb) rb.disabled = !history.redo.length;
+    }
+    function pushHistory(snap = null) {
+      const s = snap || captureSnapshot();
+      if (history.undo.length && history.undo[history.undo.length - 1] === s) return;
+      history.undo.push(s);
+      if (history.undo.length > history.max) history.undo.shift();
+      history.redo = [];
+      saveAnimations();
+      updateHistoryButtons();
+    }
+    function restoreSnapshot(raw) {
+      const data = JSON.parse(raw);
+      state.bones = data.bones;
+      Object.keys(ANIMATIONS).forEach(k => delete ANIMATIONS[k]);
+      Object.assign(ANIMATIONS, data.animations);
+      if (!ANIMATIONS[state.currentAnimId]) state.currentAnimId = Object.keys(ANIMATIONS)[0] || 'wave';
+      state.selectedBoneId = data.selectedBoneId;
+      state.selectedBoneIds = new Set(data.selectedBoneIds || (data.selectedBoneId ? [data.selectedBoneId] : []));
+      state.selectedKeys = new Set(data.selectedKeys || []);
+      state.chainParentId = null;
+      state.time = clamp(state.time, 0, currentAnim().duration);
+      saveAnimations();
+      if (state.mode === 'animate') applyAnimationAtTime(state.time);
+      updateHistoryButtons();
+      renderAll();
+    }
+    function doUndo() {
+      if (!history.undo.length) { showToast('Tidak ada riwayat untuk Undo.'); return; }
+      history.redo.push(captureSnapshot());
+      restoreSnapshot(history.undo.pop());
+      showToast(`↶ Undo (${history.undo.length})`);
+    }
+    function doRedo() {
+      if (!history.redo.length) { showToast('Tidak ada riwayat untuk Redo.'); return; }
+      history.undo.push(captureSnapshot());
+      restoreSnapshot(history.redo.pop());
+      showToast(`↷ Redo (${history.redo.length})`);
+    }
+
+    // ---------- Multi-Selection Helpers ----------
+    function setSingleBone(id) {
+      state.selectedBoneIds = id ? new Set([id]) : new Set();
+      state.selectedBoneId = id || null;
+    }
+    function getSelectedBones() {
+      return state.bones.filter(b => state.selectedBoneIds.has(b.id));
+    }
+    function getTopSelectedBones() {
+      const map = boneMap();
+      return getSelectedBones().filter(b => {
+        let cur = b.parent ? map[b.parent] : null;
+        const seen = new Set();
+        while (cur && !seen.has(cur.id)) {
+          if (state.selectedBoneIds.has(cur.id)) return false;
+          seen.add(cur.id);
+          cur = cur.parent ? map[cur.parent] : null;
+        }
+        return true;
+      });
+    }
+    function getSelectionAnchor(world = lastWorld) {
+      const sel = getSelectedBones().filter(b => world[b.id]);
+      if (!sel.length) return null;
+      if (sel.length === 1) return { ...world[sel[0].id], isMulti: false, bone: sel[0] };
+      let sx = 0, sy = 0;
+      sel.forEach(b => { sx += world[b.id].x; sy += world[b.id].y; });
+      return { x: sx / sel.length, y: sy / sel.length, angle: 0, tipAngle: Math.PI / 2, isMulti: true, bone: boneMap()[state.selectedBoneId] || sel[0] };
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toastFloat');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(state.toastTimeout);
+      state.toastTimeout = setTimeout(() => { el.classList.add('hidden'); el.textContent = ''; }, 2200);
+    }
+
+    // ---------- 1. SPRITE EDITOR + VISUAL 3x3 ANCHOR PICKER ----------
+    function buildAnchorGrid9() {
+      const grid = document.getElementById('anchorGrid9');
+      grid.innerHTML = '';
+      PIVOT_PRESETS.forEach(p => {
+        const dot = document.createElement('button');
+        dot.type = 'button';
+        dot.title = `${p.name} (${p.x}, ${p.y})`;
+        dot.dataset.px = p.x; dot.dataset.py = p.y;
+        dot.className = 'anchor-dot absolute w-3.5 h-3.5 rounded-full -translate-x-1/2 -translate-y-1/2 border transition-transform hover:scale-125 cursor-pointer';
+        dot.style.left = `${p.x * 100}%`;
+        dot.style.top = `${p.y * 100}%`;
+        dot.addEventListener('click', () => {
+          const s = sliceMap()[state.selectedSliceId]; if (!s) return;
+          s.pivotX = p.x; s.pivotY = p.y;
+          showToast(`Anchor ${s.name} → ${p.name}`);
+          renderSlicer(); renderViewport();
+        });
+        grid.appendChild(dot);
+      });
+    }
+
+    function updateAnchorGrid9(sel) {
+      const label = document.getElementById('sliceAnchorLabel');
+      const axEl = document.getElementById('anchorXNum'), ayEl = document.getElementById('anchorYNum');
+      if (!sel) { label.textContent = '—'; axEl.value = ''; ayEl.value = ''; return; }
+      axEl.value = sel.pivotX.toFixed(2); ayEl.value = sel.pivotY.toFixed(2);
+      const match = PIVOT_PRESETS.find(p => Math.abs(p.x - sel.pivotX) < 0.04 && Math.abs(p.y - sel.pivotY) < 0.04);
+      label.textContent = match ? match.name : `Custom (${sel.pivotX.toFixed(2)}, ${sel.pivotY.toFixed(2)})`;
+      document.querySelectorAll('.anchor-dot').forEach(dot => {
+        const isOn = Math.abs(parseFloat(dot.dataset.px) - sel.pivotX) < 0.04 && Math.abs(parseFloat(dot.dataset.py) - sel.pivotY) < 0.04;
+        dot.className = `anchor-dot absolute w-3.5 h-3.5 rounded-full -translate-x-1/2 -translate-y-1/2 border-2 transition-transform hover:scale-125 cursor-pointer ${
+          isOn ? 'bg-[var(--warning)] border-[var(--foreground)] scale-110 z-10' : 'bg-[var(--card)] border-[var(--muted-foreground)]'
+        }`;
+      });
+    }
+
+    function runAutoSlice(silent = false) {
+      const src = state.sheetCanvas;
+      const scale = Math.min(1, 560 / Math.max(src.width, src.height));
+      const dw = Math.max(1, Math.round(src.width * scale)), dh = Math.max(1, Math.round(src.height * scale));
+      const tmp = document.createElement('canvas'); tmp.width = dw; tmp.height = dh;
+      const tctx = tmp.getContext('2d'); tctx.drawImage(src, 0, 0, dw, dh);
+      const data = tctx.getImageData(0, 0, dw, dh).data;
+      const visited = new Uint8Array(dw * dh), boxes = [], r = 2;
+      for (let y = 0; y < dh; y++) for (let x = 0; x < dw; x++) {
+        const i0 = y * dw + x; if (visited[i0] || data[i0 * 4 + 3] <= 24) continue;
+        let minX = x, maxX = x, minY = y, maxY = y; const stack = [i0]; visited[i0] = 1;
+        while (stack.length) {
+          const idx = stack.pop(), cx = idx % dw, cy = (idx / dw) | 0;
+          if (cx < minX) minX = cx; if (cx > maxX) maxX = cx; if (cy < minY) minY = cy; if (cy > maxY) maxY = cy;
+          for (let ny = Math.max(0, cy - r); ny <= Math.min(dh - 1, cy + r); ny++)
+            for (let nx = Math.max(0, cx - r); nx <= Math.min(dw - 1, cx + r); nx++) {
+              const ni = ny * dw + nx; if (!visited[ni] && data[ni * 4 + 3] > 24) { visited[ni] = 1; stack.push(ni); }
+            }
+        }
+        const bw = (maxX - minX + 1) / scale, bh = (maxY - minY + 1) / scale;
+        if (bw >= 10 && bh >= 10) {
+          const rx = Math.max(0, Math.floor(minX / scale - 2)), ry = Math.max(0, Math.floor(minY / scale - 2));
+          boxes.push({ x: rx, y: ry, w: Math.min(src.width - rx, Math.ceil(bw + 4)), h: Math.min(src.height - ry, Math.ceil(bh + 4)) });
+        }
+      }
+      boxes.sort((a, b) => Math.abs(a.y - b.y) > 40 ? a.y - b.y : a.x - b.x);
+      state.slices = boxes.map((bx, i) => ({ id: `slice_${state.sliceCounter++}`, name: `part_${i + 1}`, ...bx, pivotX: 0.5, pivotY: 0.5 }));
+      if (src.width === 520 && src.height === 300 && state.slices.length === 7) {
+        const names = ['head','torso','pelvis','upper_arm','forearm','thigh','shin'];
+        const pv = [[0.5,1],[0.5,1],[0.5,0.5],[0.5,0],[0.5,0],[0.5,0],[0.5,0]];
+        state.slices.forEach((s, i) => { s.name = names[i]; s.pivotX = pv[i][0]; s.pivotY = pv[i][1]; });
+      }
+      state.selectedSliceId = state.slices[0]?.id || null;
+      if (!silent) showToast(`Auto Slice mendeteksi ${state.slices.length} komponen.`);
+      renderSlicer(); renderAssets();
+    }
+
+    function runGridSlice() {
+      const cols = clamp(parseInt(document.getElementById('gridColsInput').value, 10) || 4, 1, 12);
+      const rows = clamp(parseInt(document.getElementById('gridRowsInput').value, 10) || 2, 1, 12);
+      const src = state.sheetCanvas, cw = src.width / cols, ch = src.height / rows, next = [];
+      let idx = 1;
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++)
+        next.push({ id: `slice_${state.sliceCounter++}`, name: `cell_${idx++}`, x: Math.round(c * cw), y: Math.round(r * ch), w: Math.round(cw), h: Math.round(ch), pivotX: 0.5, pivotY: 0.5 });
+      state.slices = next; state.selectedSliceId = next[0]?.id || null;
+      showToast(`Grid Slice: ${cols}×${rows} (${next.length} potongan)`);
+      renderSlicer(); renderAssets();
+    }
+
+    function renderSlicer() {
+      const canvas = document.getElementById('slicerCanvas'), src = state.sheetCanvas;
+      if (canvas.width !== src.width || canvas.height !== src.height) { canvas.width = src.width; canvas.height = src.height; }
+      const ctx = canvas.getContext('2d'); ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(src, 0, 0);
+      state.slices.forEach(s => {
+        const isSel = s.id === state.selectedSliceId;
+        ctx.save();
+        ctx.fillStyle = isSel ? 'rgba(59,130,246,0.16)' : 'rgba(148,163,184,0.08)'; ctx.fillRect(s.x, s.y, s.w, s.h);
+        ctx.strokeStyle = isSel ? '#3b82f6' : 'rgba(100,116,139,0.85)'; ctx.lineWidth = isSel ? 2.2 : 1.2;
+        ctx.setLineDash(isSel ? [] : [4, 3]); ctx.strokeRect(s.x, s.y, s.w, s.h); ctx.setLineDash([]);
+        ctx.font = 'bold 11px ui-monospace, monospace'; const tw = ctx.measureText(s.name).width + 8;
+        ctx.fillStyle = isSel ? '#2563eb' : 'rgba(15,23,42,0.75)'; ctx.fillRect(s.x, Math.max(0, s.y - 16), tw, 16);
+        ctx.fillStyle = '#fff'; ctx.fillText(s.name, s.x + 4, Math.max(12, s.y - 4));
+        const ax = s.x + s.w * s.pivotX, ay = s.y + s.h * s.pivotY;
+        ctx.beginPath(); ctx.arc(ax, ay, isSel ? 7 : 4, 0, Math.PI * 2);
+        ctx.fillStyle = isSel ? 'rgba(245,158,11,0.4)' : 'rgba(255,255,255,0.6)'; ctx.fill();
+        ctx.strokeStyle = isSel ? '#f59e0b' : '#0f172a'; ctx.lineWidth = isSel ? 2 : 1.2; ctx.stroke();
+        if (isSel) { ctx.beginPath(); ctx.moveTo(ax - 11, ay); ctx.lineTo(ax + 11, ay); ctx.moveTo(ax, ay - 11); ctx.lineTo(ax, ay + 11); ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 1.6; ctx.stroke(); }
+        ctx.restore();
+      });
+      if (state.slicerDrag?.mode === 'create') {
+        const d = state.slicerDrag, rx = Math.min(d.x0, d.x1), ry = Math.min(d.y0, d.y1);
+        ctx.save(); ctx.fillStyle = 'rgba(34,197,94,0.18)'; ctx.fillRect(rx, ry, Math.abs(d.x1 - d.x0), Math.abs(d.y1 - d.y0));
+        ctx.strokeStyle = '#22c55e'; ctx.lineWidth = 2; ctx.setLineDash([4, 3]); ctx.strokeRect(rx, ry, Math.abs(d.x1 - d.x0), Math.abs(d.y1 - d.y0)); ctx.restore();
+      }
+      document.getElementById('slicerImgMeta').textContent = `${src.width} × ${src.height} px · ${state.slices.length} slices`;
+      document.getElementById('sliceCountBadge').textContent = `${state.slices.length} parts`;
+      document.getElementById('manualSliceToolBtn').textContent = `Manual Select: ${state.manualSliceMode ? 'ON' : 'OFF'}`;
+      document.getElementById('manualSliceToolBtn').className = state.manualSliceMode ? 'px-2.5 py-1 rounded-lg border border-[var(--success)] bg-[var(--success)] text-white font-medium' : 'px-2.5 py-1 rounded-lg border border-[var(--border)] font-medium hover:bg-[var(--content)]';
+      const sel = sliceMap()[state.selectedSliceId];
+      document.getElementById('sliceInspector').classList.toggle('opacity-50', !sel);
+      if (sel) {
+        if (document.activeElement !== document.getElementById('sliceNameInput')) document.getElementById('sliceNameInput').value = sel.name;
+        document.getElementById('sliceBoundsText').textContent = `Rect: ${sel.x},${sel.y} · ${sel.w}×${sel.h}px`;
+      } else document.getElementById('sliceBoundsText').textContent = 'Rect: —';
+      updateAnchorGrid9(sel);
+
+      const list = document.getElementById('sliceList'); list.innerHTML = '';
+      state.slices.forEach(s => {
+        const isSel = s.id === state.selectedSliceId;
+        const card = document.createElement('button');
+        card.className = `p-1.5 rounded-lg border text-left flex flex-col gap-1 ${isSel ? 'border-[var(--primary)] bg-[var(--content)]' : 'border-[var(--border)] hover:border-[var(--primary)]'}`;
+        const thumb = document.createElement('canvas'); thumb.width = 64; thumb.height = 46; thumb.className = 'w-full h-11 rounded checker-bg';
+        const tc = thumb.getContext('2d'), fit = Math.min(58 / s.w, 40 / s.h), dw = s.w * fit, dh = s.h * fit, ox = (64 - dw) / 2, oy = (46 - dh) / 2;
+        tc.drawImage(src, s.x, s.y, s.w, s.h, ox, oy, dw, dh);
+        tc.beginPath(); tc.arc(ox + dw * s.pivotX, oy + dh * s.pivotY, 3, 0, Math.PI * 2); tc.fillStyle = '#f59e0b'; tc.fill();
+        card.appendChild(thumb);
+        const lbl = document.createElement('span'); lbl.className = 'font-mono text-xs truncate w-full font-medium'; lbl.textContent = s.name; card.appendChild(lbl);
+        card.addEventListener('click', () => { state.selectedSliceId = s.id; renderSlicer(); });
+        list.appendChild(card);
+      });
+    }
+
+    const slCanvas = document.getElementById('slicerCanvas');
+    const slicerCoords = (e) => { const r = slCanvas.getBoundingClientRect(); return { x: clamp((e.clientX - r.left) * (slCanvas.width / r.width), 0, slCanvas.width), y: clamp((e.clientY - r.top) * (slCanvas.height / r.height), 0, slCanvas.height) }; };
+    slCanvas.addEventListener('pointerdown', (e) => {
+      const pt = slicerCoords(e);
+      if (state.manualSliceMode) { state.slicerDrag = { mode: 'create', x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y }; slCanvas.setPointerCapture(e.pointerId); return; }
+      const sel = sliceMap()[state.selectedSliceId];
+      if (sel && Math.hypot(pt.x - (sel.x + sel.w * sel.pivotX), pt.y - (sel.y + sel.h * sel.pivotY)) <= 14) { state.slicerDrag = { mode: 'anchor', sliceId: sel.id }; slCanvas.setPointerCapture(e.pointerId); return; }
+      const hit = [...state.slices].reverse().find(s => pt.x >= s.x && pt.x <= s.x + s.w && pt.y >= s.y && pt.y <= s.y + s.h);
+      if (hit) {
+        state.selectedSliceId = hit.id;
+        if (Math.hypot(pt.x - (hit.x + hit.w * hit.pivotX), pt.y - (hit.y + hit.h * hit.pivotY)) <= 14) { state.slicerDrag = { mode: 'anchor', sliceId: hit.id }; slCanvas.setPointerCapture(e.pointerId); }
+        renderSlicer();
+      }
+    });
+    slCanvas.addEventListener('pointermove', (e) => {
+      if (!state.slicerDrag) return;
+      const pt = slicerCoords(e);
+      if (state.slicerDrag.mode === 'create') { state.slicerDrag.x1 = pt.x; state.slicerDrag.y1 = pt.y; renderSlicer(); }
+      else { const s = sliceMap()[state.slicerDrag.sliceId]; if (s) { s.pivotX = clamp((pt.x - s.x) / Math.max(1, s.w), 0, 1); s.pivotY = clamp((pt.y - s.y) / Math.max(1, s.h), 0, 1); renderSlicer(); renderViewport(); } }
+    });
+    slCanvas.addEventListener('pointerup', () => {
+      if (!state.slicerDrag) return; const d = state.slicerDrag; state.slicerDrag = null;
+      if (d.mode === 'create') {
+        const w = Math.round(Math.abs(d.x1 - d.x0)), h = Math.round(Math.abs(d.y1 - d.y0));
+        if (w >= 10 && h >= 10) {
+          const ns = { id: `slice_${state.sliceCounter++}`, name: `custom_${state.slices.length + 1}`, x: Math.round(Math.min(d.x0, d.x1)), y: Math.round(Math.min(d.y0, d.y1)), w, h, pivotX: 0.5, pivotY: 0.5 };
+          state.slices.push(ns); state.selectedSliceId = ns.id; showToast(`Slice manual ditambahkan: ${ns.name}`);
+        }
+      }
+      renderSlicer(); renderAssets();
+    });
+
+    // ---------- 2. HIERARCHY HELPERS, REPARENT, COPY/CUT/PASTE/DUPLICATE ----------
+    function isDescendant(candidateId, ancestorId) {
+      const map = boneMap(); let cur = map[candidateId]; const seen = new Set();
+      while (cur && cur.parent && !seen.has(cur.id)) {
+        if (cur.parent === ancestorId) return true;
+        seen.add(cur.id); cur = map[cur.parent];
+      }
+      return false;
+    }
+
+    function getOrderedBones() {
+      const map = boneMap(), children = {};
+      state.bones.forEach(b => {
+        const pk = b.parent && map[b.parent] ? b.parent : '__root__';
+        if (!children[pk]) children[pk] = [];
+        children[pk].push(b);
+      });
+      const out = [];
+      const walk = (pk, depth) => (children[pk] || []).forEach(b => { out.push({ bone: b, depth }); walk(b.id, depth + 1); });
+      walk('__root__', 0);
+      return out;
+    }
+
+    function reparentBonePreserveWorld(boneId, newParentId, insertRefId = null, insertPos = 'after') {
+      if (boneId === newParentId || (newParentId && isDescendant(newParentId, boneId))) {
+        showToast('Tidak bisa menjadikan turunan sendiri sebagai parent!');
+        return;
+      }
+      const map = boneMap(), b = map[boneId]; if (!b) return;
+      pushHistory();
+      const world = computeWorldTransforms(0, 0, 1.0);
+      const bw = world[boneId];
+      if (b.parent !== newParentId && bw) {
+        if (!newParentId) {
+          b.parent = null; b.x = Math.round(bw.x); b.y = Math.round(bw.y);
+          b.rot = Math.round((bw.angle * 180) / Math.PI);
+        } else {
+          const pw = world[newParentId];
+          const dx = bw.x - pw.x, dy = bw.y - pw.y;
+          const cos = Math.cos(-pw.angle), sin = Math.sin(-pw.angle);
+          b.parent = newParentId;
+          b.x = Math.round((dx * cos - dy * sin) / pw.sx);
+          b.y = Math.round((dx * sin + dy * cos) / pw.sy);
+          let deg = ((bw.angle - pw.angle) * 180) / Math.PI;
+          while (deg > 180) deg -= 360; while (deg < -180) deg += 360;
+          b.rot = Math.round(deg);
+        }
+        b.restX = b.x; b.restY = b.y; b.restRot = b.rot;
+      }
+      // Reorder array position when dragging before/after a sibling
+      if (insertRefId && insertRefId !== boneId) {
+        state.bones = state.bones.filter(x => x.id !== boneId);
+        let idx = state.bones.findIndex(x => x.id === insertRefId);
+        if (idx < 0) state.bones.push(b);
+        else state.bones.splice(insertPos === 'before' ? idx : idx + 1, 0, b);
+      }
+      const targetName = newParentId ? boneMap()[newParentId]?.name : 'Root';
+      showToast(`"${b.name}" dipindahkan → ${targetName}`);
+      renderAll();
+    }
+
+    function getSubtreeBones(rootId) {
+      const ids = new Set([rootId]); let added = true;
+      while (added) {
+        added = false;
+        state.bones.forEach(b => { if (b.parent && ids.has(b.parent) && !ids.has(b.id)) { ids.add(b.id); added = true; } });
+      }
+      return state.bones.filter(b => ids.has(b.id));
+    }
+
+    function cloneSubtree(list, targetParentId, offsetX = 0, offsetY = 0) {
+      if (!list || !list.length) return null;
+      const rootOld = list[0];
+      const idRemap = {};
+      list.forEach(b => { idRemap[b.id] = `bone_${state.boneCounter++}`; });
+      const clones = list.map((b, i) => {
+        const isRoot = b.id === rootOld.id;
+        return {
+          ...JSON.parse(JSON.stringify(b)),
+          id: idRemap[b.id],
+          name: `${b.name}_copy`,
+          parent: isRoot ? targetParentId : (idRemap[b.parent] || targetParentId),
+          x: b.x + (isRoot ? offsetX : 0), y: b.y + (isRoot ? offsetY : 0),
+          restX: b.restX + (isRoot ? offsetX : 0), restY: b.restY + (isRoot ? offsetY : 0)
+        };
+      });
+      state.bones.push(...clones);
+      return clones[0];
+    }
+
+    function deleteBoneSubtree(targetIds, skipHist = false) {
+      const list = Array.isArray(targetIds) ? targetIds : (targetIds ? [targetIds] : []);
+      if (!list.length) return;
+      if (!skipHist) pushHistory();
+      const rm = new Set();
+      list.forEach(tid => getSubtreeBones(tid).forEach(b => rm.add(b.id)));
+      state.bones = state.bones.filter(b => !rm.has(b.id));
+      setSingleBone(state.bones[0]?.id || null);
+      state.chainParentId = null;
+      showToast(`${rm.size} bone dihapus.`);
+      renderAll();
+    }
+
+    function addChildBoneUnder(parentId) {
+      pushHistory();
+      const parent = boneMap()[parentId];
+      const id = `bone_${state.boneCounter++}`, name = `Bone_${state.boneCounter - 1}`;
+      if (!parent) {
+        state.bones.push({ id, name, parent: null, restX: 0, restY: 0, x: 0, y: 0, length: 32, restLength: 32, tipAngle: -Math.PI/2, restRot: 0, rot: 0, restScaleX: 1, restScaleY: 1, scaleX: 1, scaleY: 1, z: 0, visible: true, builtinPart: null, spriteId: null });
+      } else {
+        const lx = Math.round(Math.cos(parent.tipAngle) * Math.max(24, parent.length));
+        const ly = Math.round(Math.sin(parent.tipAngle) * Math.max(24, parent.length));
+        state.bones.push({ id, name, parent: parent.id, restX: lx, restY: ly, x: lx, y: ly, length: 28, restLength: 28, tipAngle: parent.tipAngle, restRot: 0, rot: 0, restScaleX: 1, restScaleY: 1, scaleX: 1, scaleY: 1, z: 0, visible: true, builtinPart: null, spriteId: null });
+      }
+      setSingleBone(id);
+      showToast(`Child bone "${name}" ditambahkan!`);
+      renderAll();
+    }
+
+    // ---------- Context Menu ----------
+    const ctxMenu = document.getElementById('contextMenu');
+    function openContextMenu(x, y, boneId) {
+      const b = boneMap()[boneId]; if (!b) return;
+      state.ctxTargetBoneId = boneId;
+      if (!state.selectedBoneIds.has(boneId)) setSingleBone(boneId);
+      else state.selectedBoneId = boneId;
+      document.getElementById('ctxHeader').textContent = state.selectedBoneIds.size > 1 ? `${state.selectedBoneIds.size} bones dipilih` : b.name;
+      ctxMenu.querySelector('[data-ctx="unparent"]').disabled = !b.parent;
+      ctxMenu.querySelector('[data-ctx="unparent"]').classList.toggle('opacity-40', !b.parent);
+      ctxMenu.querySelector('[data-ctx="paste"]').disabled = !state.clipboardBones;
+      ctxMenu.querySelector('[data-ctx="paste"]').classList.toggle('opacity-40', !state.clipboardBones);
+      ctxMenu.classList.remove('hidden');
+      const mw = 196, mh = 295;
+      ctxMenu.style.left = `${Math.min(window.innerWidth - mw - 8, x)}px`;
+      ctxMenu.style.top = `${Math.min(window.innerHeight - mh - 8, y)}px`;
+      renderAll();
+    }
+    const closeContextMenu = () => {
+      ctxMenu.classList.add('hidden');
+      const km = document.getElementById('keyContextMenu');
+      if (km) km.classList.add('hidden');
+      const am = document.getElementById('animDropdownMenu');
+      if (am) am.classList.add('hidden');
+    };
+    window.addEventListener('click', (e) => {
+      const km = document.getElementById('keyContextMenu');
+      const am = document.getElementById('animDropdownMenu');
+      const ab = document.getElementById('animDropdownBtn');
+      if (!ctxMenu.contains(e.target) && !(km && km.contains(e.target)) && !(am && am.contains(e.target)) && !(ab && ab.contains(e.target))) {
+        closeContextMenu();
+      }
+    });
+
+    ctxMenu.querySelectorAll('.ctx-item').forEach(btn => btn.addEventListener('click', () => {
+      const act = btn.dataset.ctx, id = state.ctxTargetBoneId, b = boneMap()[id];
+      closeContextMenu();
+      if (!b) return;
+      if (act === 'rename') { const inp = document.getElementById('inspNameInput'); inp.focus(); inp.select(); }
+      else if (act === 'addchild') addChildBoneUnder(id);
+      else if (act === 'unparent') reparentBonePreserveWorld(id, null);
+      else if (act === 'copy') { state.clipboardBones = JSON.parse(JSON.stringify(getSubtreeBones(id))); showToast(`"${b.name}" disalin (${state.clipboardBones.length} bone)`); }
+      else if (act === 'cut') { state.clipboardBones = JSON.parse(JSON.stringify(getSubtreeBones(id))); deleteBoneSubtree(id); showToast(`"${b.name}" di-cut`); }
+      else if (act === 'paste' && state.clipboardBones) { pushHistory(); const p = cloneSubtree(state.clipboardBones, id, 16, 16); setSingleBone(p.id); showToast(`Ditempel sebagai child dari "${b.name}"`); renderAll(); }
+      else if (act === 'duplicate') { pushHistory(); const p = cloneSubtree(getSubtreeBones(id), b.parent, 20, 12); setSingleBone(p.id); showToast(`"${b.name}" diduplikasi`); renderAll(); }
+      else if (act === 'toggleVis') { pushHistory(); getSelectedBones().forEach(x => x.visible = !x.visible); renderAll(); }
+      else if (act === 'resetTf') { pushHistory(); getSelectedBones().forEach(x => { x.rot = 0; x.restRot = 0; x.scaleX = 1; x.scaleY = 1; x.restScaleX = 1; x.restScaleY = 1; }); renderAll(); showToast(`Transform direset`); }
+      else if (act === 'delete') deleteBoneSubtree([...state.selectedBoneIds]);
+    }));
+
+    // ---------- 3. FK, IK, INTERPOLATION ----------
+    const easeValue = (p, m) => m === 'step' ? (p >= 1 ? 1 : 0) : m === 'linear' ? p : (p < 0.5 ? 2*p*p : 1 - Math.pow(-2*p+2, 2)/2);
+    const lerpAngle = (a, b, t) => a + (((b - a + 540) % 360) - 180) * t;
+    function sampleScalar(ks, t, fb, isAng = false) {
+      if (!ks?.length) return fb; if (t <= ks[0].t) return ks[0].v; if (t >= ks[ks.length - 1].t) return ks[ks.length - 1].v;
+      for (let i = 0; i < ks.length - 1; i++) if (t >= ks[i].t && t <= ks[i+1].t) {
+        const p = easeValue((t - ks[i].t) / (ks[i+1].t - ks[i].t || 0.0001), state.easing);
+        return isAng ? lerpAngle(ks[i].v, ks[i+1].v, p) : ks[i].v + (ks[i+1].v - ks[i].v) * p;
+      } return fb;
+    }
+    function sampleVec(ks, t, fx, fy, kx = 'x', ky = 'y') {
+      if (!ks?.length) return { a: fx, b: fy }; if (t <= ks[0].t) return { a: ks[0][kx], b: ks[0][ky] }; if (t >= ks[ks.length - 1].t) return { a: ks[ks.length - 1][kx], b: ks[ks.length - 1][ky] };
+      for (let i = 0; i < ks.length - 1; i++) if (t >= ks[i].t && t <= ks[i+1].t) {
+        const p = easeValue((t - ks[i].t) / (ks[i+1].t - ks[i].t || 0.0001), state.easing);
+        return { a: ks[i][kx] + (ks[i+1][kx] - ks[i][kx]) * p, b: ks[i][ky] + (ks[i+1][ky] - ks[i][ky]) * p };
+      } return { a: fx, b: fy };
+    }
+    function applyAnimationAtTime(t) {
+      const anim = currentAnim();
+      state.bones.forEach(b => {
+        b.rot = sampleScalar(anim.tracks[b.id], t, b.restRot, true);
+        const pos = sampleVec(anim.posTracks[b.id], t, b.restX, b.restY, 'x', 'y'); b.x = pos.a; b.y = pos.b;
+        const sc = sampleVec(anim.scaleTracks[b.id], t, b.restScaleX, b.restScaleY, 'sx', 'sy'); b.scaleX = sc.a; b.scaleY = sc.b;
+      });
+    }
+    function computePoseForTime(anim, t) {
+      const pose = {};
+      state.bones.forEach(b => {
+        const pos = sampleVec(anim.posTracks[b.id], t, b.restX, b.restY, 'x', 'y');
+        const sc = sampleVec(anim.scaleTracks[b.id], t, b.restScaleX, b.restScaleY, 'sx', 'sy');
+        pose[b.id] = { rot: sampleScalar(anim.tracks[b.id], t, b.restRot, true), x: pos.a, y: pos.b, scaleX: sc.a, scaleY: sc.b };
+      });
+      return pose;
+    }
+    function upsertKey(map, bid, time, payload, label, silent = false) {
+      if (!map[bid]) map[bid] = [];
+      const rt = Math.round(time * 20) / 20, list = map[bid], ex = list.find(k => Math.abs(k.t - rt) < 0.03);
+      if (ex) { Object.assign(ex, payload); if (!silent) showToast(`${label} @ ${ex.t.toFixed(2)}s`); }
+      else { list.push({ t: rt, ...payload }); list.sort((a, b) => a.t - b.t); if (!silent) showToast(`${label} @ ${rt.toFixed(2)}s`); }
+      saveAnimations();
+      if (!silent) { renderTimeline(); if (state.mode === 'export') renderSpriteSheet(); }
+    }
+    const recordRotation = (bid, t, v, silent = false) => { if (boneMap()[bid]) upsertKey(currentAnim().tracks, bid, t, { v: Math.round(v) }, `Rot ${boneMap()[bid].name}`, silent); };
+    const recordPosition = (bid, t, x, y, silent = false) => { if (boneMap()[bid]) upsertKey(currentAnim().posTracks, bid, t, { x: Math.round(x), y: Math.round(y) }, `Pos ${boneMap()[bid].name}`, silent); };
+    const recordScale = (bid, t, sx, sy, silent = false) => { if (boneMap()[bid]) upsertKey(currentAnim().scaleTracks, bid, t, { sx: Math.round(sx * 100) / 100, sy: Math.round(sy * 100) / 100 }, `Scale ${boneMap()[bid].name}`, silent); };
+
+    function computeWorldTransforms(rootX, rootY, scaleFactor, poseOverride = null) {
+      const map = boneMap(), world = {};
+      function solve(id, seen = new Set()) {
+        if (world[id] || seen.has(id)) return world[id] || null;
+        const b = map[id]; if (!b) return null; seen.add(id);
+        const ov = poseOverride ? poseOverride[id] : null;
+        const lx = ov ? ov.x : b.x, ly = ov ? ov.y : b.y;
+        const localRad = ((ov ? ov.rot : b.rot) * Math.PI) / 180;
+        const lsx = ov ? ov.scaleX : b.scaleX, lsy = ov ? ov.scaleY : b.scaleY;
+        if (!b.parent || !map[b.parent]) {
+          world[id] = { x: rootX + lx * scaleFactor, y: rootY + ly * scaleFactor, angle: localRad, parentAngle: 0, parentSX: scaleFactor, parentSY: scaleFactor, vpScale: scaleFactor, sx: lsx * scaleFactor, sy: lsy * scaleFactor };
+          return world[id];
+        }
+        const p = solve(b.parent, seen); if (!p) return null;
+        const cos = Math.cos(p.angle), sin = Math.sin(p.angle);
+        world[id] = { x: p.x + (lx * p.sx * cos - ly * p.sy * sin), y: p.y + (lx * p.sx * sin + ly * p.sy * cos), angle: p.angle + localRad, parentAngle: p.angle, parentSX: p.sx, parentSY: p.sy, vpScale: scaleFactor, sx: lsx * scaleFactor, sy: lsy * scaleFactor };
+        return world[id];
+      }
+      state.bones.forEach(b => solve(b.id));
+      return world;
+    }
+
+    function solveParentIK(childBone, targetX, targetY, anchor = null) {
+      if (!childBone?.parent) return null;
+      const parent = boneMap()[childBone.parent], pw = anchor || lastWorld[parent?.id];
+      if (!parent || !pw) return null;
+      const px = anchor ? anchor.parentX : pw.x, py = anchor ? anchor.parentY : pw.y;
+      const pBase = anchor ? anchor.parentBaseAngle : (pw.parentAngle || 0);
+      const pSX = anchor ? anchor.parentSX : pw.sx, pSY = anchor ? anchor.parentSY : pw.sy;
+      if (Math.hypot(targetX - px, targetY - py) < 1) return null;
+      const restOff = Math.atan2(childBone.y * pSY, childBone.x * pSX);
+      let deg = ((Math.atan2(targetY - py, targetX - px) - restOff - pBase) * 180) / Math.PI;
+      while (deg > 180) deg -= 360; while (deg < -180) deg += 360;
+      parent.rot = Math.round(deg); if (state.mode === 'rig') parent.restRot = parent.rot;
+      return parent;
+    }
+
+    const distToSeg = (px, py, x1, y1, x2, y2) => {
+      const dx = x2 - x1, dy = y2 - y1, l2 = dx*dx + dy*dy; if (!l2) return Math.hypot(px - x1, py - y1);
+      const t = clamp(((px - x1)*dx + (py - y1)*dy) / l2, 0, 1);
+      return Math.hypot(px - (x1 + t*dx), py - (y1 + t*dy));
+    };
+    const getBoneTip = (b, t) => {
+      const ta = b.tipAngle ?? Math.PI / 2, a = t.angle + ta;
+      const len = (b.length || 0) * (Math.abs(Math.cos(ta)) > 0.5 ? t.sx : t.sy);
+      return { x: t.x + Math.cos(a) * len, y: t.y + Math.sin(a) * len };
+    };
+    const getGizmoGeom = (b, t, isMulti = false) => {
+      const ox = t.x, oy = t.y, ang = isMulti ? 0 : t.angle, ta = isMulti ? (Math.PI / 2) : (b?.tipAngle ?? Math.PI / 2), ds = Math.sin(ta) < -0.5 ? -1 : 1;
+      const ux = { x: Math.cos(ang), y: Math.sin(ang) }, uy = { x: -Math.sin(ang) * ds, y: Math.cos(ang) * ds };
+      const zl = Math.hypot(ux.x + uy.x, ux.y + uy.y) || 1, uz = { x: (ux.x + uy.x) / zl, y: (ux.y + uy.y) / zl };
+      const rotRadius = 58, ka = ang + ta;
+      return { ox, oy, ux, uy, uz, txEnd:{x:ox+64,y:oy}, tyEnd:{x:ox,y:oy-64}, sxEnd:{x:ox+ux.x*58,y:oy+ux.y*58}, syEnd:{x:ox+uy.x*58,y:oy+uy.y*58}, szEnd:{x:ox+uz.x*62,y:oy+uz.y*62}, rotRadius, rotKnob:{x:ox+Math.cos(ka)*rotRadius,y:oy+Math.sin(ka)*rotRadius} };
+    };
+    const hitTestGizmo = (px, py) => {
+      if (!state.showGizmo || state.activeTool === 'addbone' || state.activeTool === 'parent') return null;
+      const anchor = getSelectionAnchor(lastWorld); if (!anchor) return null;
+      const g = getGizmoGeom(anchor.bone, anchor, anchor.isMulti);
+      if (state.activeTool === 'transform') {
+        if (Math.abs(px - g.ox) <= 13 && Math.abs(py - g.oy) <= 13) return 'txy';
+        if (distToSeg(px, py, g.ox+12, g.oy, g.txEnd.x+8, g.txEnd.y) <= 11) return 'tx';
+        if (distToSeg(px, py, g.ox, g.oy-12, g.tyEnd.x, g.tyEnd.y-8) <= 11) return 'ty';
+      } else if (state.activeTool === 'scale') {
+        if (Math.hypot(px-g.szEnd.x,py-g.szEnd.y)<=14 || distToSeg(px,py,g.ox+g.uz.x*14,g.oy+g.uz.y*14,g.szEnd.x,g.szEnd.y)<=9) return 'sz';
+        if (Math.hypot(px-g.sxEnd.x,py-g.sxEnd.y)<=14 || distToSeg(px,py,g.ox+g.ux.x*12,g.oy+g.ux.y*12,g.sxEnd.x,g.sxEnd.y)<=9) return 'sx';
+        if (Math.hypot(px-g.syEnd.x,py-g.syEnd.y)<=14 || distToSeg(px,py,g.ox+g.uy.x*12,g.oy+g.uy.y*12,g.syEnd.x,g.syEnd.y)<=9) return 'sy';
+      } else if (state.activeTool === 'rotation') {
+        if (Math.hypot(px-g.rotKnob.x,py-g.rotKnob.y)<=15 || Math.abs(Math.hypot(px-g.ox,py-g.oy)-g.rotRadius)<=12) return 'rot';
+      }
+      return null;
+    };
+    const hitTestBoneTip = (px, py) => {
+      if (!state.showBones || state.activeTool === 'addbone' || state.activeTool === 'parent') return null;
+      if (state.selectedBoneIds.size !== 1 || !state.selectedBoneId) return null;
+      const b = boneMap()[state.selectedBoneId];
+      if (!b || !b.visible || !(b.length > 0) || !lastWorld[b.id]) return null;
+      const tip = getBoneTip(b, lastWorld[b.id]);
+      return Math.hypot(px - tip.x, py - tip.y) <= 12 ? 'boneLen' : null;
+    };
+    const hitTestBone = (px, py) => {
+      let best = null, score = 18;
+      state.bones.forEach(b => {
+        if (!b.visible) return; const t = lastWorld[b.id]; if (!t) return;
+        const dd = Math.hypot(px - t.x, py - t.y); if (dd < score) { score = dd; best = b.id; }
+        if (b.length > 0) { const tip = getBoneTip(b, t), ds = distToSeg(px, py, t.x, t.y, tip.x, tip.y); if (ds < 13 && ds < score) { score = ds; best = b.id; } }
+      });
+      return best;
+    };
+
+    function drawTag(ctx, txt, x, y, bg) {
+      ctx.save(); ctx.font = 'bold 11px ui-monospace, monospace'; const w = ctx.measureText(txt).width + 8;
+      ctx.fillStyle = bg; drawRoundRect(ctx, x - w/2, y - 9, w, 17, 4); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y - 0.5); ctx.restore();
+    }
+
+    function drawGizmo(ctx, anchor, world) {
+      if (!state.showGizmo || state.activeTool === 'addbone' || state.activeTool === 'parent' || !anchor) return;
+      const b = anchor.bone, isMulti = anchor.isMulti;
+      const g = getGizmoGeom(b, anchor, isMulti), ah = state.drag ? state.drag.handle : state.hoverHandle;
+      const useIK = !isMulti && state.ikLock && !!b?.parent && !!world[b.parent];
+      ctx.save();
+      if (state.activeTool === 'transform') {
+        if (useIK) {
+          const par = boneMap()[b.parent], pw = world[b.parent], len = Math.hypot(b.x * pw.sx, b.y * pw.sy);
+          ctx.beginPath(); ctx.arc(pw.x, pw.y, len, 0, Math.PI * 2); ctx.setLineDash([5,4]); ctx.strokeStyle = 'rgba(59,130,246,0.72)'; ctx.lineWidth = 1.6; ctx.stroke(); ctx.setLineDash([]);
+          ctx.beginPath(); ctx.moveTo(pw.x, pw.y); ctx.lineTo(g.ox, g.oy); ctx.strokeStyle = 'rgba(59,130,246,0.85)'; ctx.lineWidth = 2.4; ctx.stroke();
+          ctx.beginPath(); ctx.arc(pw.x, pw.y, 9, 0, Math.PI*2); ctx.strokeStyle = '#3b82f6'; ctx.lineWidth = 2; ctx.stroke();
+          if (state.drag?.ikMode) { ctx.beginPath(); ctx.setLineDash([3,3]); ctx.moveTo(pw.x, pw.y); ctx.lineTo(state.drag.targetX, state.drag.targetY); ctx.strokeStyle = 'rgba(245,158,11,0.85)'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]); }
+          drawTag(ctx, `IK: ${par.name} (${Math.round(par.rot)}° · R=${Math.round(len / pw.vpScale)}px)`, pw.x, pw.y - len - 14, '#1d4ed8');
+        } else if (isMulti) {
+          drawTag(ctx, `${state.selectedBoneIds.size} bones`, g.ox, g.oy - 82, '#2563eb');
+        }
+        ctx.beginPath(); ctx.moveTo(g.ox, g.oy); ctx.lineTo(g.txEnd.x, g.txEnd.y); ctx.strokeStyle = AXIS_X; ctx.lineWidth = (ah==='tx'||ah==='txy')?4:2.8; ctx.stroke(); drawTag(ctx, 'X', g.txEnd.x+15, g.txEnd.y, AXIS_X);
+        ctx.beginPath(); ctx.moveTo(g.ox, g.oy); ctx.lineTo(g.tyEnd.x, g.tyEnd.y); ctx.strokeStyle = AXIS_Y; ctx.lineWidth = (ah==='ty'||ah==='txy')?4:2.8; ctx.stroke(); drawTag(ctx, 'Y', g.tyEnd.x, g.tyEnd.y-15, AXIS_Y);
+        ctx.fillStyle = ah==='txy'?'rgba(245,158,11,0.85)':'rgba(245,158,11,0.45)'; ctx.strokeStyle = ROT_COLOR; ctx.lineWidth = 2; ctx.fillRect(g.ox-8, g.oy-8, 16, 16); ctx.strokeRect(g.ox-8, g.oy-8, 16, 16);
+      } else if (state.activeTool === 'scale') {
+        if (isMulti) drawTag(ctx, `Scale ${state.selectedBoneIds.size} bones`, g.ox, g.oy - 72, '#2563eb');
+        ctx.beginPath(); ctx.moveTo(g.ox, g.oy); ctx.lineTo(g.ox+g.ux.x*34, g.oy+g.ux.y*34); ctx.lineTo(g.ox+g.uz.x*42, g.oy+g.uz.y*42); ctx.lineTo(g.ox+g.uy.x*34, g.oy+g.uy.y*34); ctx.closePath();
+        ctx.fillStyle = ah==='sz'?'rgba(59,130,246,0.34)':'rgba(59,130,246,0.14)'; ctx.fill();
+        [[g.sxEnd,AXIS_X,'X',ah==='sx'||ah==='sz'],[g.syEnd,AXIS_Y,'Y',ah==='sy'||ah==='sz'],[g.szEnd,AXIS_Z,'Z(XY)',ah==='sz']].forEach(([end,col,lbl,act]) => {
+          ctx.beginPath(); ctx.moveTo(g.ox, g.oy); ctx.lineTo(end.x, end.y); ctx.strokeStyle = col; ctx.lineWidth = act?3.8:2.6; ctx.stroke();
+          ctx.fillStyle = col; ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.2; ctx.fillRect(end.x-6, end.y-6, 12, 12); ctx.strokeRect(end.x-6, end.y-6, 12, 12);
+          drawTag(ctx, lbl, end.x+(lbl==='Z(XY)'?24:14), end.y-(lbl==='Y'?14:0), col);
+        });
+      } else if (state.activeTool === 'rotation') {
+        const hr = ah==='rot';
+        ctx.beginPath(); ctx.arc(g.ox, g.oy, g.rotRadius, 0, Math.PI*2); ctx.strokeStyle = 'rgba(15,23,42,0.5)'; ctx.lineWidth = hr?7:5; ctx.stroke();
+        ctx.beginPath(); ctx.arc(g.ox, g.oy, g.rotRadius, 0, Math.PI*2); ctx.strokeStyle = hr?'#fbbf24':ROT_COLOR; ctx.lineWidth = hr?4:2.6; ctx.stroke();
+        ctx.beginPath(); ctx.setLineDash([4,3]); ctx.moveTo(g.ox, g.oy); ctx.lineTo(g.rotKnob.x, g.rotKnob.y); ctx.strokeStyle = ROT_COLOR; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
+        ctx.beginPath(); ctx.arc(g.rotKnob.x, g.rotKnob.y, hr?9:7, 0, Math.PI*2); ctx.fillStyle = hr?'#fff':ROT_COLOR; ctx.fill(); ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 2; ctx.stroke();
+        const degLbl = isMulti ? `${state.drag?.handle==='rot' ? (state.drag.accumDeg>=0?'+':'')+Math.round(state.drag.accumDeg)+'° · ' : ''}${state.selectedBoneIds.size} bones` : `${Math.round(b.rot)}°`;
+        drawTag(ctx, degLbl, g.ox, g.oy - g.rotRadius - 14, '#b45309');
+      }
+      ctx.restore();
+    }
+
+    function drawCharacter(ctx, rootX, rootY, scaleFactor, opts = {}) {
+      const { poseOverride = null, showBones = false, isGhost = false, selectedSet = null, primaryId = null, drawGizmoFlag = false } = opts;
+      const world = computeWorldTransforms(rootX, rootY, scaleFactor, poseOverride), sMap = sliceMap();
+      // Layer order driven by Rig Hierarchy: top row (idx 0) = highest rank = drawn LAST (frontmost)!
+      // Fine Z-Offset (default 0) lets users nudge a child in front of its parent if ever needed.
+      const orderedList = getOrderedBones();
+      const nOrd = orderedList.length;
+      const rankMap = {};
+      orderedList.forEach((it, idx) => { rankMap[it.bone.id] = nOrd - 1 - idx; });
+      [...state.bones]
+        .sort((a, b) => ((a.z || 0) * 1000 + (rankMap[a.id] ?? 0)) - ((b.z || 0) * 1000 + (rankMap[b.id] ?? 0)))
+        .forEach(b => {
+          if (!b.visible || !world[b.id]) return;
+          const t = world[b.id]; ctx.save(); ctx.translate(t.x, t.y); ctx.rotate(t.angle); ctx.scale(t.sx, t.sy);
+          if (b.spriteId && sMap[b.spriteId]) {
+            const s = sMap[b.spriteId]; if (isGhost) ctx.globalAlpha = 0.25;
+            ctx.drawImage(state.sheetCanvas, s.x, s.y, s.w, s.h, -s.w * s.pivotX, -s.h * s.pivotY, s.w, s.h);
+          } else if (b.builtinPart) drawBuiltinPart(ctx, b.builtinPart, isGhost);
+          ctx.restore();
+        });
+      if (showBones && !isGhost) {
+        const primary = getThemeColor('--primary', '#3b82f6'), boneLine = getThemeColor('--foreground', '#e2e8f0');
+        state.bones.forEach(b => {
+          const t = world[b.id]; if (!t) return;
+          const isSel = selectedSet ? selectedSet.has(b.id) : (b.id === primaryId);
+          const isPrimary = b.id === primaryId;
+          const isChain = b.id === state.chainParentId && state.activeTool === 'addbone';
+          const isParSrc = b.id === state.parentSourceId && state.activeTool === 'parent';
+          const isParHov = b.id === state.parentHoverId && state.activeTool === 'parent';
+          const parInvalid = isParHov && state.parentSourceId && isDescendant(b.id, state.parentSourceId);
+          if (b.parent && world[b.parent]) {
+            const pt = world[b.parent]; ctx.beginPath(); ctx.setLineDash([3,3]); ctx.moveTo(pt.x, pt.y); ctx.lineTo(t.x, t.y);
+            ctx.strokeStyle = isSel ? primary : 'rgba(148,163,184,0.65)'; ctx.lineWidth = isSel ? 1.8 : 1.1; ctx.stroke(); ctx.setLineDash([]);
+          }
+          if (b.length > 0) {
+            const tip = getBoneTip(b, t), dx = tip.x - t.x, dy = tip.y - t.y, d = Math.hypot(dx, dy) || 1;
+            const nx = -dy/d, ny = dx/d, mx = t.x + dx*0.26, my = t.y + dy*0.26, w = Math.max(5, Math.min(9, d*0.17));
+            ctx.beginPath(); ctx.moveTo(t.x,t.y); ctx.lineTo(mx+nx*w,my+ny*w); ctx.lineTo(tip.x,tip.y); ctx.lineTo(mx-nx*w,my-ny*w); ctx.closePath();
+            ctx.fillStyle = isParHov?(parInvalid?'rgba(239,68,68,0.34)':'rgba(34,197,94,0.36)'):isParSrc?'rgba(245,158,11,0.36)':isChain?'rgba(34,197,94,0.34)':isSel?'rgba(59,130,246,0.36)':'rgba(148,163,184,0.18)'; ctx.fill();
+            ctx.strokeStyle = isParHov?(parInvalid?'#ef4444':'#22c55e'):isParSrc?'#f59e0b':isChain?'#22c55e':isSel?primary:boneLine; ctx.lineWidth = isSel||isChain||isParSrc||isParHov?2.2:1.2; ctx.stroke();
+          }
+          if (isParSrc || isParHov) {
+            ctx.beginPath(); ctx.arc(t.x, t.y, 12, 0, Math.PI*2);
+            ctx.strokeStyle = parInvalid ? '#ef4444' : isParHov ? '#22c55e' : '#f59e0b';
+            ctx.lineWidth = 2.4; ctx.stroke();
+          }
+          ctx.beginPath(); ctx.arc(t.x, t.y, isPrimary||isChain||isParSrc||isParHov?6.5:isSel?5.5:4.5, 0, Math.PI*2);
+          ctx.fillStyle = isParHov?(parInvalid?'#ef4444':'#22c55e'):isParSrc?'#f59e0b':isChain?'#22c55e':isPrimary?ROT_COLOR:isSel?'#60a5fa':'#fff'; ctx.fill(); ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.6; ctx.stroke();
+
+          // Draggable Bone Length Tip Handle (◆ cyan) for single selected bone
+          if (isPrimary && selectedSet?.size === 1 && state.activeTool !== 'addbone' && state.activeTool !== 'parent' && b.length > 0 && b.visible) {
+            const tip = getBoneTip(b, t);
+            const activeLen = state.hoverHandle === 'boneLen' || state.drag?.handle === 'boneLen';
+            const hs = activeLen ? 7 : 5.5;
+            ctx.save(); ctx.translate(tip.x, tip.y); ctx.rotate(Math.PI / 4);
+            ctx.fillStyle = activeLen ? '#fff' : '#06b6d4';
+            ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.6;
+            ctx.fillRect(-hs, -hs, hs * 2, hs * 2); ctx.strokeRect(-hs, -hs, hs * 2, hs * 2);
+            ctx.restore();
+            if (activeLen) drawTag(ctx, `Len: ${Math.round(b.length)}px`, tip.x, tip.y - 18, '#0891b2');
+          }
+        });
+      }
+      if (drawGizmoFlag && !isGhost) {
+        const anchor = getSelectionAnchor(world);
+        if (anchor) drawGizmo(ctx, anchor, world);
+      }
+      return world;
+    }
+
+    function renderViewport() {
+      const canvas = document.getElementById('viewportCanvas'); if (!canvas) return;
+      const rect = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+      const w = Math.max(200, Math.round(rect.width)), h = Math.max(200, Math.round(rect.height));
+      if (canvas.width !== w*dpr || canvas.height !== h*dpr) { canvas.width = w*dpr; canvas.height = h*dpr; }
+      const ctx = canvas.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+
+      const cx = w / 2 + state.panX, cy = h * 0.59 + state.panY;
+      lastVP = { cx, cy };
+      ctx.strokeStyle = 'rgba(148,163,184,0.28)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(0, cy + 92 * state.zoom); ctx.lineTo(w, cy + 92 * state.zoom); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, h); ctx.stroke();
+      document.getElementById('zoomReadout').textContent = `${Math.round(state.zoom * 100)}%`;
+
+      if (!state.bones.length) {
+        lastWorld = {}; ctx.fillStyle = getThemeColor('--muted-foreground', '#64748b'); ctx.font = '13px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('Kanvas rig kosong — aktifkan "+ Bone" lalu klik untuk membuat bone custom!', cx, cy - 10);
+      }
+      if (state.showOnion && state.mode === 'animate' && state.bones.length) {
+        const anim = currentAnim();
+        drawCharacter(ctx, cx, cy, state.zoom, { poseOverride: computePoseForTime(anim, Math.max(0, state.time - 0.16)), isGhost: true });
+        drawCharacter(ctx, cx, cy, state.zoom, { poseOverride: computePoseForTime(anim, Math.min(anim.duration, state.time + 0.16)), isGhost: true });
+      }
+      lastWorld = drawCharacter(ctx, cx, cy, state.zoom, { showBones: state.showBones, selectedSet: state.selectedBoneIds, primaryId: state.selectedBoneId, drawGizmoFlag: true });
+      if (state.activeTool === 'addbone' && state.chainParentId && lastWorld[state.chainParentId] && state.cursorVP) {
+        const pt = lastWorld[state.chainParentId]; ctx.save(); ctx.beginPath(); ctx.setLineDash([5,4]); ctx.moveTo(pt.x, pt.y); ctx.lineTo(state.cursorVP.x, state.cursorVP.y);
+        ctx.strokeStyle = '#22c55e'; ctx.lineWidth = 2.4; ctx.stroke(); ctx.restore();
+      }
+      if (state.activeTool === 'parent' && state.parentSourceId && lastWorld[state.parentSourceId]) {
+        const sp = lastWorld[state.parentSourceId];
+        const hovB = state.parentHoverId ? boneMap()[state.parentHoverId] : null;
+        const hp = hovB ? lastWorld[hovB.id] : null;
+        const targetPt = hp || state.cursorVP;
+        if (targetPt) {
+          const invalid = hovB && isDescendant(hovB.id, state.parentSourceId);
+          ctx.save(); ctx.beginPath(); ctx.setLineDash([6,4]); ctx.moveTo(sp.x, sp.y); ctx.lineTo(targetPt.x, targetPt.y);
+          ctx.strokeStyle = invalid ? '#ef4444' : hp ? '#22c55e' : '#f59e0b'; ctx.lineWidth = 2.6; ctx.stroke(); ctx.restore();
+          if (hp) drawTag(ctx, invalid ? 'Tidak bisa (turunan)' : `Parent → ${hovB.name}`, hp.x, hp.y - 22, invalid ? '#b91c1c' : '#15803d');
+        }
+      }
+      // Viewport Marquee Box Select
+      if (state.marqueeVP) {
+        const m = state.marqueeVP, rx = Math.min(m.x0, m.x1), ry = Math.min(m.y0, m.y1);
+        ctx.save(); ctx.fillStyle = 'rgba(59,130,246,0.16)'; ctx.fillRect(rx, ry, Math.abs(m.x1-m.x0), Math.abs(m.y1-m.y0));
+        ctx.strokeStyle = getThemeColor('--primary','#3b82f6'); ctx.lineWidth = 1.6; ctx.setLineDash([4,3]);
+        ctx.strokeRect(rx, ry, Math.abs(m.x1-m.x0), Math.abs(m.y1-m.y0)); ctx.restore();
+      }
+    }
+
+    // ---------- Viewport Pointer (Middle-Click Pan, Right-Click Menu, Zoom, Gizmos) ----------
+    const vpCanvas = document.getElementById('viewportCanvas');
+    vpCanvas.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); }); // kill browser middle-click autoscroll
+    vpCanvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      state.zoom = clamp(state.zoom * (e.deltaY < 0 ? 1.09 : 0.92), 0.4, 2.5);
+      renderViewport();
+    }, { passive: false });
+
+    vpCanvas.addEventListener('pointerdown', (e) => {
+      closeContextMenu();
+      state.lastFocusPane = 'viewport';
+      const r = vpCanvas.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+
+      // Middle-Click Panning!
+      if (e.button === 1) {
+        e.preventDefault();
+        state.panning = true; state.panStart = { x: e.clientX, y: e.clientY, ox: state.panX, oy: state.panY };
+        vpCanvas.setPointerCapture(e.pointerId); vpCanvas.style.cursor = 'grabbing';
+        return;
+      }
+      if (e.button === 2) return;
+
+      if (state.activeTool === 'addbone') {
+        const hitExisting = hitTestBone(px, py);
+        if (hitExisting && !state.chainParentId) { state.chainParentId = hitExisting; setSingleBone(hitExisting); renderAll(); return; }
+        if (hitExisting && state.chainParentId === hitExisting) { state.chainParentId = null; renderAll(); return; }
+        pushHistory();
+        const id = `bone_${state.boneCounter++}`, name = `Bone_${state.boneCounter - 1}`;
+        if (!state.chainParentId || !lastWorld[state.chainParentId]) {
+          const lx = Math.round((px - lastVP.cx) / state.zoom), ly = Math.round((py - lastVP.cy) / state.zoom);
+          state.bones.push({ id, name, parent: null, restX: lx, restY: ly, x: lx, y: ly, length: 28, restLength: 28, tipAngle: -Math.PI/2, restRot: 0, rot: 0, restScaleX: 1, restScaleY: 1, scaleX: 1, scaleY: 1, z: 0, visible: true, builtinPart: null, spriteId: null });
+        } else {
+          const parent = boneMap()[state.chainParentId], pw = lastWorld[parent.id];
+          const dx = px - pw.x, dy = py - pw.y, cos = Math.cos(-pw.angle), sin = Math.sin(-pw.angle);
+          const lx = Math.round((dx * cos - dy * sin) / pw.sx), ly = Math.round((dx * sin + dy * cos) / pw.sy);
+          parent.length = Math.max(18, Math.round(Math.hypot(lx, ly))); parent.restLength = parent.length; parent.tipAngle = Math.atan2(ly, lx);
+          state.bones.push({ id, name, parent: parent.id, restX: lx, restY: ly, x: lx, y: ly, length: 26, restLength: 26, tipAngle: Math.atan2(ly, lx), restRot: 0, rot: 0, restScaleX: 1, restScaleY: 1, scaleX: 1, scaleY: 1, z: 0, visible: true, builtinPart: null, spriteId: null });
+        }
+        state.chainParentId = id; setSingleBone(id); renderAll(); return;
+      }
+
+      if (state.activeTool === 'parent') {
+        const hit = hitTestBone(px, py);
+        if (!state.parentSourceId) {
+          if (hit) {
+            state.parentSourceId = hit; setSingleBone(hit);
+            state.parentDragging = true; vpCanvas.setPointerCapture(e.pointerId);
+            renderAll();
+          }
+          return;
+        }
+        if (hit === state.parentSourceId) {
+          state.parentDragging = true; vpCanvas.setPointerCapture(e.pointerId);
+          return;
+        }
+        if (hit) {
+          const srcId = state.parentSourceId;
+          if (isDescendant(hit, srcId)) { showToast('Tidak bisa menjadikan turunan sendiri sebagai parent!'); return; }
+          reparentBonePreserveWorld(srcId, hit);
+          state.parentSourceId = null; state.parentHoverId = null; state.activeTool = 'transform';
+          setSingleBone(srcId); renderAll();
+          return;
+        }
+        return;
+      }
+
+      // Prioritize rotKnob over tip handle in rotation mode; prioritize tip handle otherwise
+      const handle = state.activeTool === 'rotation'
+        ? (hitTestGizmo(px, py) || hitTestBoneTip(px, py))
+        : (hitTestBoneTip(px, py) || hitTestGizmo(px, py));
+      if (handle === 'boneLen') {
+        const b = boneMap()[state.selectedBoneId], t = lastWorld[b.id];
+        const ta = b.tipAngle ?? Math.PI / 2;
+        const axisScale = Math.abs(Math.cos(ta)) > 0.5 ? t.sx : t.sy;
+        const oldTipLX = Math.cos(ta) * b.length, oldTipLY = Math.sin(ta) * b.length;
+        const tipChildren = state.bones
+          .filter(c => c.parent === b.id && Math.hypot(c.x - oldTipLX, c.y - oldTipLY) <= 7)
+          .map(c => ({ id: c.id }));
+        state.drag = {
+          handle: 'boneLen', boneId: b.id, preSnap: captureSnapshot(),
+          originX: t.x, originY: t.y, worldAngle: t.angle, ta, axisScale,
+          tipChildren, startPX: px, startPY: py
+        };
+        vpCanvas.setPointerCapture(e.pointerId); renderViewport(); return;
+      }
+      if (handle) {
+        const anchor = getSelectionAnchor(lastWorld);
+        const g = getGizmoGeom(anchor.bone, anchor, anchor.isMulti);
+        const preSnap = captureSnapshot();
+        const useIK = !anchor.isMulti && state.ikLock && !!anchor.bone?.parent && ['tx','ty','txy'].includes(handle);
+        const targetBones = handle === 'tx' || handle === 'ty' || handle === 'txy' ? getTopSelectedBones() : getSelectedBones();
+        const items = targetBones.map(bn => {
+          const tw = lastWorld[bn.id] || { parentAngle:0, parentSX:1, parentSY:1, x:0, y:0 };
+          return { boneId: bn.id, startX: bn.x, startY: bn.y, startRot: bn.rot, startSX: bn.scaleX, startSY: bn.scaleY, parentAngle: tw.parentAngle || 0, parentSX: tw.parentSX || 1, parentSY: tw.parentSY || 1 };
+        });
+        const pw = (!anchor.isMulti && anchor.bone.parent) ? lastWorld[anchor.bone.parent] : null;
+        state.drag = {
+          handle, boneId: anchor.bone.id, isMulti: anchor.isMulti, ikMode: useIK, preSnap, items,
+          startPX: px, startPY: py, startWorldX: anchor.x, startWorldY: anchor.y,
+          parentX: pw ? pw.x : 0, parentY: pw ? pw.y : 0, parentBaseAngle: pw ? (pw.parentAngle || 0) : 0,
+          parentSX: pw ? pw.sx : 1, parentSY: pw ? pw.sy : 1,
+          ox: g.ox, oy: g.oy, ux: g.ux, uy: g.uy, uz: g.uz,
+          prevPtrAngle: Math.atan2(py - g.oy, px - g.ox), accumDeg: 0, targetX: anchor.x, targetY: anchor.y
+        };
+        vpCanvas.setPointerCapture(e.pointerId); renderViewport(); return;
+      }
+
+      const hit = hitTestBone(px, py);
+      if (hit) {
+        state.playing = false;
+        if (e.shiftKey) {
+          if (state.selectedBoneIds.has(hit) && state.selectedBoneIds.size > 1) state.selectedBoneIds.delete(hit);
+          else state.selectedBoneIds.add(hit);
+          state.selectedBoneId = hit;
+        } else {
+          setSingleBone(hit);
+        }
+        renderAll();
+        return;
+      }
+
+      // Empty canvas drag -> Marquee Box Select!
+      state.playing = false;
+      state.marqueeVP = { x0: px, y0: py, x1: px, y1: py, additive: e.shiftKey };
+      vpCanvas.setPointerCapture(e.pointerId);
+      renderViewport();
+    });
+
+    vpCanvas.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      state.lastFocusPane = 'viewport';
+      if (state.activeTool === 'addbone' && state.chainParentId) { state.chainParentId = null; renderAll(); return; }
+      if (state.activeTool === 'parent') { state.parentSourceId = null; state.parentHoverId = null; state.activeTool = 'transform'; renderAll(); return; }
+      const r = vpCanvas.getBoundingClientRect(), hit = hitTestBone(e.clientX - r.left, e.clientY - r.top);
+      const target = hit || state.selectedBoneId;
+      if (target) openContextMenu(e.clientX, e.clientY, target);
+    });
+
+    vpCanvas.addEventListener('pointermove', (e) => {
+      if (state.panning) {
+        state.panX = state.panStart.ox + (e.clientX - state.panStart.x);
+        state.panY = state.panStart.oy + (e.clientY - state.panStart.y);
+        renderViewport(); return;
+      }
+      const r = vpCanvas.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+      state.cursorVP = { x: px, y: py };
+
+      if (state.marqueeVP) {
+        state.marqueeVP.x1 = px; state.marqueeVP.y1 = py;
+        renderViewport(); return;
+      }
+      if (state.activeTool === 'addbone') { vpCanvas.style.cursor = 'crosshair'; renderViewport(); return; }
+      if (state.activeTool === 'parent') {
+        const hit = hitTestBone(px, py);
+        state.parentHoverId = (hit && hit !== state.parentSourceId) ? hit : null;
+        vpCanvas.style.cursor = state.parentHoverId
+          ? (state.parentSourceId && isDescendant(state.parentHoverId, state.parentSourceId) ? 'not-allowed' : 'cell')
+          : 'crosshair';
+        renderViewport(); return;
+      }
+      if (!state.drag) {
+        const h = state.activeTool === 'rotation'
+          ? (hitTestGizmo(px, py) || hitTestBoneTip(px, py))
+          : (hitTestBoneTip(px, py) || hitTestGizmo(px, py));
+        if (h !== state.hoverHandle) {
+          state.hoverHandle = h;
+          vpCanvas.style.cursor = h === 'boneLen' ? 'ns-resize' : h ? (h === 'rot' ? 'grab' : 'move') : 'default';
+          renderViewport();
+        }
+        return;
+      }
+
+      const d = state.drag, map = boneMap(), dx = px - d.startPX, dy = py - d.startPY;
+      if (d.handle === 'boneLen') {
+        const b = map[d.boneId]; if (!b) return;
+        let rawLen;
+        if (e.shiftKey) {
+          b.tipAngle = Math.atan2(py - d.originY, px - d.originX) - d.worldAngle;
+          rawLen = Math.hypot(px - d.originX, py - d.originY) / Math.max(0.05, d.axisScale);
+        } else {
+          const dirX = Math.cos(d.worldAngle + d.ta), dirY = Math.sin(d.worldAngle + d.ta);
+          rawLen = ((px - d.originX) * dirX + (py - d.originY) * dirY) / Math.max(0.05, d.axisScale);
+        }
+        const newLen = clamp(Math.round(rawLen), 10, 220);
+        b.length = newLen;
+        (d.tipChildren || []).forEach(tc => {
+          const ch = map[tc.id]; if (!ch) return;
+          ch.x = Math.round(Math.cos(b.tipAngle) * newLen);
+          ch.y = Math.round(Math.sin(b.tipAngle) * newLen);
+          if (state.mode === 'rig') { ch.restX = ch.x; ch.restY = ch.y; }
+        });
+        renderViewport(); updateInspector(); return;
+      }
+      if (['tx','ty','txy'].includes(d.handle)) {
+        const sdx = d.handle === 'ty' ? 0 : dx, sdy = d.handle === 'tx' ? 0 : dy;
+        if (d.ikMode) {
+          d.targetX = d.startWorldX + sdx; d.targetY = d.startWorldY + sdy;
+          solveParentIK(map[d.boneId], d.targetX, d.targetY, d);
+        } else {
+          d.items.forEach(it => {
+            const b = map[it.boneId]; if (!b) return;
+            const cos = Math.cos(-it.parentAngle), sin = Math.sin(-it.parentAngle);
+            b.x = Math.round(it.startX + (sdx*cos - sdy*sin)/it.parentSX);
+            b.y = Math.round(it.startY + (sdx*sin + sdy*cos)/it.parentSY);
+            if (state.mode === 'rig') { b.restX = b.x; b.restY = b.y; }
+          });
+        }
+      } else if (d.handle === 'sx') {
+        const delta = (dx*d.ux.x + dy*d.ux.y) / 65;
+        d.items.forEach(it => { const b = map[it.boneId]; if (!b) return; b.scaleX = clamp(it.startSX + delta, 0.2, 3); if (state.mode === 'rig') b.restScaleX = b.scaleX; });
+      } else if (d.handle === 'sy') {
+        const delta = (dx*d.uy.x + dy*d.uy.y) / 65;
+        d.items.forEach(it => { const b = map[it.boneId]; if (!b) return; b.scaleY = clamp(it.startSY + delta, 0.2, 3); if (state.mode === 'rig') b.restScaleY = b.scaleY; });
+      } else if (d.handle === 'sz') {
+        const rat = clamp(1 + (dx*d.uz.x + dy*d.uz.y) / 75, 0.2, 3);
+        d.items.forEach(it => { const b = map[it.boneId]; if (!b) return; b.scaleX = clamp(it.startSX*rat, 0.2, 3); b.scaleY = clamp(it.startSY*rat, 0.2, 3); if (state.mode === 'rig') { b.restScaleX = b.scaleX; b.restScaleY = b.scaleY; } });
+      } else if (d.handle === 'rot') {
+        const ca = Math.atan2(py - d.oy, px - d.ox); let step = ca - d.prevPtrAngle;
+        if (step > Math.PI) step -= Math.PI*2; if (step < -Math.PI) step += Math.PI*2;
+        d.prevPtrAngle = ca; d.accumDeg += (step*180)/Math.PI;
+        d.items.forEach(it => {
+          const b = map[it.boneId]; if (!b) return;
+          let nr = it.startRot + d.accumDeg;
+          while (nr > 180) nr -= 360; while (nr < -180) nr += 360;
+          b.rot = Math.round(nr); if (state.mode === 'rig') b.restRot = b.rot;
+        });
+      }
+      renderViewport(); updateInspector();
+    });
+
+    vpCanvas.addEventListener('pointerup', (e) => {
+      if (state.panning) { state.panning = false; vpCanvas.style.cursor = 'default'; return; }
+      if (state.parentDragging) {
+        state.parentDragging = false;
+        const r = vpCanvas.getBoundingClientRect(), hit = hitTestBone(e.clientX - r.left, e.clientY - r.top);
+        if (hit && state.parentSourceId && hit !== state.parentSourceId) {
+          const srcId = state.parentSourceId;
+          if (isDescendant(hit, srcId)) { showToast('Tidak bisa menjadikan turunan sendiri sebagai parent!'); }
+          else {
+            reparentBonePreserveWorld(srcId, hit);
+            state.parentSourceId = null; state.parentHoverId = null; state.activeTool = 'transform';
+            setSingleBone(srcId); renderAll();
+          }
+        }
+        return;
+      }
+      if (state.marqueeVP) {
+        const m = state.marqueeVP; state.marqueeVP = null;
+        const minX = Math.min(m.x0, m.x1), maxX = Math.max(m.x0, m.x1);
+        const minY = Math.min(m.y0, m.y1), maxY = Math.max(m.y0, m.y1);
+        const moved = Math.hypot(m.x1 - m.x0, m.y1 - m.y0) > 5;
+        if (moved) {
+          const next = m.additive ? new Set(state.selectedBoneIds) : new Set();
+          state.bones.forEach(b => {
+            if (!b.visible || !lastWorld[b.id]) return;
+            const t = lastWorld[b.id];
+            const hitJoint = t.x >= minX && t.x <= maxX && t.y >= minY && t.y <= maxY;
+            let hitMid = false;
+            if (b.length > 0) {
+              const tip = getBoneTip(b, t), mx = (t.x + tip.x) / 2, my = (t.y + tip.y) / 2;
+              hitMid = mx >= minX && mx <= maxX && my >= minY && my <= maxY;
+            }
+            if (hitJoint || hitMid) next.add(b.id);
+          });
+          state.selectedBoneIds = next;
+          state.selectedBoneId = next.values().next().value || null;
+          if (next.size) showToast(`${next.size} bone dipilih`);
+        } else if (!m.additive) {
+          state.selectedBoneIds = new Set();
+          state.selectedBoneId = null;
+        }
+        renderAll(); return;
+      }
+      if (!state.drag) return;
+      const d = state.drag, map = boneMap(); state.drag = null;
+      const changed = captureSnapshot() !== d.preSnap;
+      if (changed) {
+        pushHistory(d.preSnap);
+        if (d.handle === 'boneLen') {
+          const b = map[d.boneId];
+          if (b) {
+            if (state.mode === 'animate' && state.recording) {
+              (d.tipChildren || []).forEach(tc => {
+                const ch = map[tc.id]; if (ch) recordPosition(ch.id, state.time, ch.x, ch.y, true);
+              });
+            }
+            showToast(`Panjang ${b.name}: ${b.length}px`);
+          }
+          renderViewport(); updateInspector(); return;
+        }
+        if (state.mode === 'animate' && state.recording) {
+          if (d.ikMode) {
+            const par = map[map[d.boneId].parent];
+            recordRotation(par.id, state.time, par.rot, false);
+          } else {
+            d.items.forEach(it => {
+              const b = map[it.boneId]; if (!b) return;
+              if (['tx','ty','txy'].includes(d.handle)) recordPosition(b.id, state.time, b.x, b.y, true);
+              else if (['sx','sy','sz'].includes(d.handle)) recordScale(b.id, state.time, b.scaleX, b.scaleY, true);
+              else if (d.handle === 'rot') recordRotation(b.id, state.time, b.rot, true);
+            });
+            showToast(`Auto-Key: ${d.items.length} bone tercatat @ ${state.time.toFixed(2)}s`);
+            renderTimeline();
+          }
+        }
+      }
+      renderViewport(); updateInspector();
+    });
+
+    // ---------- DRAG-AND-DROP RIG HIERARCHY ----------
+    const rootDrop = document.getElementById('rootDropZone');
+    rootDrop.addEventListener('dragover', (e) => { if (!state.draggedBoneId) return; e.preventDefault(); rootDrop.classList.add('drop-inside'); });
+    rootDrop.addEventListener('dragleave', () => rootDrop.classList.remove('drop-inside'));
+    rootDrop.addEventListener('drop', (e) => {
+      e.preventDefault(); rootDrop.classList.remove('drop-inside');
+      if (state.draggedBoneId) { reparentBonePreserveWorld(state.draggedBoneId, null); state.draggedBoneId = null; }
+    });
+
+    function renderHierarchy() {
+      const box = document.getElementById('panelHierarchy'); box.innerHTML = '';
+      const ordered = getOrderedBones();
+      ordered.forEach(({ bone: b, depth }, idx) => {
+        const isSel = state.selectedBoneIds.has(b.id);
+        const isPrimary = b.id === state.selectedBoneId;
+        const row = document.createElement('div');
+        row.draggable = true;
+        row.className = `flex items-center justify-between gap-1 px-2 py-1 rounded-md cursor-pointer text-xs border transition-colors ${
+          isPrimary ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent font-medium'
+          : isSel ? 'bg-[var(--content)] border-[var(--primary)] text-[var(--foreground)] font-medium'
+          : 'border-transparent hover:bg-[var(--content)]'
+        }`;
+        row.style.paddingLeft = `${8 + depth * 12}px`;
+        const zTag = b.z ? `<span class="font-mono text-[var(--warning)]" title="Fine Z-Offset">${b.z > 0 ? '+' : ''}${b.z}</span>` : '';
+        row.innerHTML = `<div class="flex items-center gap-1.5 min-w-0"><span class="opacity-70">${depth > 0 ? '└' : '◆'}</span><span class="truncate">${b.name}</span></div>
+          <div class="flex items-center gap-1 shrink-0">${zTag}<span class="font-mono opacity-65" title="Layer #${idx + 1} (Atas = Depan)">#${idx + 1}</span><button data-eye="${b.id}" class="px-0.5">${b.visible ? '👁' : '✕'}</button></div>`;
+
+        row.addEventListener('click', (e) => {
+          state.lastFocusPane = 'viewport';
+          if (e.target.dataset.eye) { pushHistory(); b.visible = !b.visible; renderAll(); return; }
+          if (e.shiftKey) {
+            if (state.selectedBoneIds.has(b.id) && state.selectedBoneIds.size > 1) state.selectedBoneIds.delete(b.id);
+            else state.selectedBoneIds.add(b.id);
+            state.selectedBoneId = b.id;
+          } else setSingleBone(b.id);
+          renderAll();
+        });
+        row.addEventListener('contextmenu', (e) => { e.preventDefault(); state.lastFocusPane = 'viewport'; openContextMenu(e.clientX, e.clientY, b.id); });
+
+        // Drag & Drop Reparenting / Reordering!
+        row.addEventListener('dragstart', (e) => {
+          state.draggedBoneId = b.id;
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', b.id);
+          row.classList.add('opacity-50');
+        });
+        row.addEventListener('dragend', () => { state.draggedBoneId = null; row.classList.remove('opacity-50', 'drop-before', 'drop-after', 'drop-inside'); });
+        row.addEventListener('dragover', (e) => {
+          if (!state.draggedBoneId || state.draggedBoneId === b.id || isDescendant(b.id, state.draggedBoneId)) return;
+          e.preventDefault();
+          const rect = row.getBoundingClientRect(), frac = (e.clientY - rect.top) / rect.height;
+          row.classList.remove('drop-before', 'drop-after', 'drop-inside');
+          if (frac < 0.25) row.classList.add('drop-before');
+          else if (frac > 0.75) row.classList.add('drop-after');
+          else row.classList.add('drop-inside');
+        });
+        row.addEventListener('dragleave', () => row.classList.remove('drop-before', 'drop-after', 'drop-inside'));
+        row.addEventListener('drop', (e) => {
+          e.preventDefault();
+          const rect = row.getBoundingClientRect(), frac = (e.clientY - rect.top) / rect.height;
+          row.classList.remove('drop-before', 'drop-after', 'drop-inside');
+          const srcId = state.draggedBoneId; state.draggedBoneId = null;
+          if (!srcId || srcId === b.id) return;
+          if (frac < 0.25) reparentBonePreserveWorld(srcId, b.parent, b.id, 'before');
+          else if (frac > 0.75) reparentBonePreserveWorld(srcId, b.parent, b.id, 'after');
+          else reparentBonePreserveWorld(srcId, b.id);
+        });
+        box.appendChild(row);
+      });
+      if (!state.bones.length) box.innerHTML = '<p class="text-xs text-[var(--muted-foreground)] p-3 text-center">—</p>';
+      document.getElementById('boneCountLabel').textContent = `${state.bones.length} Bones`;
+    }
+
+    function renderAssets() {
+      const list = document.getElementById('assetList'); list.innerHTML = '';
+      state.slices.forEach(s => {
+        const card = document.createElement('button');
+        card.className = 'p-1.5 rounded-lg border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] flex flex-col items-center gap-1 text-xs';
+        const thumb = document.createElement('canvas'); thumb.width = 64; thumb.height = 46; thumb.className = 'w-full h-11 rounded checker-bg';
+        const tc = thumb.getContext('2d'), fit = Math.min(58/s.w, 40/s.h), dw = s.w*fit, dh = s.h*fit, ox = (64-dw)/2, oy = (46-dh)/2;
+        tc.drawImage(state.sheetCanvas, s.x, s.y, s.w, s.h, ox, oy, dw, dh);
+        tc.beginPath(); tc.arc(ox + dw*s.pivotX, oy + dh*s.pivotY, 3, 0, Math.PI*2); tc.fillStyle = ROT_COLOR; tc.fill();
+        card.appendChild(thumb);
+        const lbl = document.createElement('span'); lbl.className = 'font-mono truncate w-full'; lbl.textContent = s.name; card.appendChild(lbl);
+        card.addEventListener('click', () => {
+          const b = boneMap()[state.selectedBoneId]; if (!b) { showToast('Pilih bone dulu.'); return; }
+          pushHistory(); b.spriteId = s.id; b.builtinPart = null; b.name = s.name;
+          showToast(`${s.name} → bone`);
+          renderAll();
+        });
+        list.appendChild(card);
+      });
+    }
+
+    // ---------- SCRUBBY NUMERIC INSPECTOR ----------
+    function updateInspector() {
+      const b = boneMap()[state.selectedBoneId];
+      if (!b) {
+        document.getElementById('floatingBoneName').textContent = '—';
+        document.getElementById('floatingBoneValue').textContent = '';
+        document.getElementById('inspParent').textContent = '—';
+        document.querySelectorAll('.rst-btn').forEach(btn => btn.classList.add('hidden'));
+        return;
+      }
+      const multiCount = state.selectedBoneIds.size;
+      const p = b.parent ? boneMap()[b.parent] : null, useIK = multiCount === 1 && state.ikLock && !!p;
+      let dx = Math.round(b.x), dy = Math.round(b.y);
+      if (useIK && lastWorld[b.id] && lastWorld[p.id]) {
+        const bw = lastWorld[b.id], pw = lastWorld[p.id];
+        dx = Math.round((bw.x - pw.x) / pw.vpScale); dy = Math.round((bw.y - pw.y) / pw.vpScale);
+      }
+
+      document.getElementById('floatingBoneName').textContent = multiCount > 1 ? `${multiCount} bones` : b.name;
+      document.getElementById('floatingBoneValue').textContent = multiCount > 1 ? '' : state.activeTool === 'transform' ? (useIK ? `IK→${p.name}` : `X:${dx} Y:${dy}`) : state.activeTool === 'scale' ? `${b.scaleX.toFixed(2)}×${b.scaleY.toFixed(2)}` : `${Math.round(b.rot)}°`;
+      if (document.activeElement !== document.getElementById('inspNameInput')) document.getElementById('inspNameInput').value = b.name;
+      document.getElementById('inspParent').textContent = p ? `↳ ${p.name}` : 'Root';
+      const setVal = (id, v) => { const el = document.getElementById(id); if (document.activeElement !== el) el.value = v; };
+      const sz = (b.scaleX + b.scaleY) / 2;
+      const curLen = Math.round(b.length || 0);
+      const defLen = Math.round(b.restLength ?? curLen);
+      setVal('posXNum', dx); setVal('posYNum', dy);
+      setVal('rotNum', Math.round(b.rot)); setVal('zNum', b.z);
+      setVal('scaleXNum', b.scaleX.toFixed(2)); setVal('scaleYNum', b.scaleY.toFixed(2));
+      setVal('scaleZNum', sz.toFixed(2));
+      setVal('boneLenNum', curLen);
+
+      const defaults = { posX: [dx, 0], posY: [dy, 0], rot: [Math.round(b.rot), 0], z: [b.z, 0], scaleX: [b.scaleX, 1], scaleY: [b.scaleY, 1], scaleZ: [sz, 1], boneLen: [curLen, defLen] };
+      Object.entries(defaults).forEach(([prop, [cur, def]]) => {
+        const btn = document.querySelector(`.rst-btn[data-reset="${prop}"]`);
+        if (btn) btn.classList.toggle('hidden', Math.abs(cur - def) < 0.005);
+      });
+    }
+
+    function applyNumericChange(prop, val, commit = false) {
+      const b = boneMap()[state.selectedBoneId]; if (!b || Number.isNaN(val)) return;
+      if (prop === 'posX' || prop === 'posY') {
+        const pw = b.parent ? lastWorld[b.parent] : null, bw = lastWorld[b.id];
+        if (state.selectedBoneIds.size === 1 && state.ikLock && pw && bw) {
+          const curDX = (bw.x - pw.x) / pw.vpScale, curDY = (bw.y - pw.y) / pw.vpScale;
+          const tdx = prop === 'posX' ? val : curDX, tdy = prop === 'posY' ? val : curDY;
+          solveParentIK(b, pw.x + tdx * pw.vpScale, pw.y + tdy * pw.vpScale);
+          if (commit && state.mode === 'animate' && state.recording) recordRotation(b.parent, state.time, boneMap()[b.parent].rot);
+        } else {
+          if (prop === 'posX') b.x = val; else b.y = val;
+          if (state.mode === 'rig') { b.restX = b.x; b.restY = b.y; }
+          if (commit && state.mode === 'animate' && state.recording) recordPosition(b.id, state.time, b.x, b.y);
+        }
+      } else if (prop === 'rot') {
+        b.rot = val; if (state.mode === 'rig') b.restRot = val;
+        if (commit && state.mode === 'animate' && state.recording) recordRotation(b.id, state.time, val);
+      } else if (prop === 'z') {
+        b.z = clamp(Math.round(val), -20, 40); renderHierarchy();
+      } else if (prop === 'boneLen') {
+        const ta = b.tipAngle ?? Math.PI / 2;
+        const oldLen = b.length || 0;
+        const oldTipLX = Math.cos(ta) * oldLen, oldTipLY = Math.sin(ta) * oldLen;
+        const newLen = clamp(Math.round(val), 0, 220);
+        state.bones.forEach(ch => {
+          if (ch.parent === b.id && oldLen > 0 && Math.hypot(ch.x - oldTipLX, ch.y - oldTipLY) <= 7) {
+            ch.x = Math.round(Math.cos(ta) * newLen);
+            ch.y = Math.round(Math.sin(ta) * newLen);
+            if (state.mode === 'rig') { ch.restX = ch.x; ch.restY = ch.y; }
+            if (commit && state.mode === 'animate' && state.recording) recordPosition(ch.id, state.time, ch.x, ch.y, true);
+          }
+        });
+        b.length = newLen;
+      } else if (prop === 'scaleX') {
+        b.scaleX = clamp(val, 0.2, 3); if (state.mode === 'rig') b.restScaleX = b.scaleX;
+        if (commit && state.mode === 'animate' && state.recording) recordScale(b.id, state.time, b.scaleX, b.scaleY);
+      } else if (prop === 'scaleY') {
+        b.scaleY = clamp(val, 0.2, 3); if (state.mode === 'rig') b.restScaleY = b.scaleY;
+        if (commit && state.mode === 'animate' && state.recording) recordScale(b.id, state.time, b.scaleX, b.scaleY);
+      } else if (prop === 'scaleZ') {
+        const s = clamp(val, 0.2, 3); b.scaleX = s; b.scaleY = s; if (state.mode === 'rig') { b.restScaleX = s; b.restScaleY = s; }
+        if (commit && state.mode === 'animate' && state.recording) recordScale(b.id, state.time, b.scaleX, b.scaleY);
+      }
+      renderViewport(); updateInspector();
+    }
+
+    // Bind Scrub Labels (drag left/right + Undo snapshot!)
+    document.querySelectorAll('.scrub-lbl').forEach(lbl => {
+      lbl.addEventListener('pointerdown', (e) => {
+        const prop = lbl.dataset.scrub, b = boneMap()[state.selectedBoneId]; if (!b) return;
+        e.preventDefault(); lbl.setPointerCapture(e.pointerId);
+        const preSnap = captureSnapshot();
+        const startX = e.clientX;
+        const isScale = prop.startsWith('scale');
+        const pw = b.parent ? lastWorld[b.parent] : null, bw = lastWorld[b.id];
+        const startVal = prop === 'posX' ? ((state.selectedBoneIds.size===1 && state.ikLock && pw && bw) ? (bw.x - pw.x) / pw.vpScale : b.x)
+          : prop === 'posY' ? ((state.selectedBoneIds.size===1 && state.ikLock && pw && bw) ? (bw.y - pw.y) / pw.vpScale : b.y)
+          : prop === 'rot' ? b.rot : prop === 'z' ? b.z : prop === 'boneLen' ? (b.length || 0)
+          : prop === 'scaleX' ? b.scaleX : prop === 'scaleY' ? b.scaleY : (b.scaleX + b.scaleY) / 2;
+        const sens = isScale ? 0.01 : prop === 'z' ? 0.15 : 0.7;
+        let lastVal = startVal;
+        const onMove = (ev) => {
+          const factor = ev.shiftKey ? 0.2 : 1;
+          lastVal = startVal + (ev.clientX - startX) * sens * factor;
+          applyNumericChange(prop, isScale ? Math.round(lastVal * 100) / 100 : Math.round(lastVal), false);
+        };
+        const onUp = () => {
+          lbl.removeEventListener('pointermove', onMove); lbl.removeEventListener('pointerup', onUp);
+          applyNumericChange(prop, isScale ? Math.round(lastVal * 100) / 100 : Math.round(lastVal), true);
+          if (captureSnapshot() !== preSnap) pushHistory(preSnap);
+        };
+        lbl.addEventListener('pointermove', onMove); lbl.addEventListener('pointerup', onUp);
+      });
+    });
+
+    // Bind Slicer anchor scrub labels
+    document.querySelectorAll('.s-scrub').forEach(lbl => {
+      lbl.addEventListener('pointerdown', (e) => {
+        const key = lbl.dataset.sscrub, s = sliceMap()[state.selectedSliceId]; if (!s) return;
+        e.preventDefault(); lbl.setPointerCapture(e.pointerId);
+        const startX = e.clientX, startVal = s[key];
+        const onMove = (ev) => { s[key] = clamp(startVal + (ev.clientX - startX) * 0.005, 0, 1); renderSlicer(); renderViewport(); };
+        const onUp = () => { lbl.removeEventListener('pointermove', onMove); lbl.removeEventListener('pointerup', onUp); };
+        lbl.addEventListener('pointermove', onMove); lbl.addEventListener('pointerup', onUp);
+      });
+    });
+
+    [['posXNum','posX'],['posYNum','posY'],['rotNum','rot'],['zNum','z'],['scaleXNum','scaleX'],['scaleYNum','scaleY'],['scaleZNum','scaleZ'],['boneLenNum','boneLen']].forEach(([id, prop]) => {
+      document.getElementById(id).addEventListener('input', (e) => applyNumericChange(prop, parseFloat(e.target.value), false));
+      document.getElementById(id).addEventListener('change', (e) => applyNumericChange(prop, parseFloat(e.target.value), true));
+    });
+
+    // Bind inline Reset buttons (0 for Transform/Rot/Z, 1.00 for Scale, restLength for boneLen)
+    document.querySelectorAll('.rst-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const prop = btn.dataset.reset, b = boneMap()[state.selectedBoneId];
+        if (!b) return;
+        const defVal = prop === 'boneLen' ? Math.round(b.restLength ?? b.length ?? 0) : prop.startsWith('scale') ? 1 : 0;
+        pushHistory();
+        applyNumericChange(prop, defVal, true);
+        const label = prop === 'scaleZ' ? 'Scale XY' : prop === 'boneLen' ? 'Length' : prop.replace('pos', '');
+        showToast(`${label} direset ke ${prop.startsWith('scale') ? '1.00' : prop === 'boneLen' ? defVal + 'px' : '0'}`);
+      });
+    });
+
+    // ---------- Timeline (Multi-Select, Box Marquee, Drag Move, Ctrl+A, Del) ----------
+    function getAllKeyframeIds(anim = currentAnim()) {
+      const ids = new Set();
+      [anim.tracks, anim.posTracks, anim.scaleTracks].forEach(map => {
+        Object.entries(map || {}).forEach(([bid, list]) => {
+          (list || []).forEach(k => ids.add(`${bid}|${k.t.toFixed(2)}`));
+        });
+      });
+      return ids;
+    }
+
+    function deleteSelectedKeyframes() {
+      const anim = currentAnim();
+      if (!state.selectedKeys.size) {
+        // fallback: delete at playhead on primary selected bone
+        const bid = state.selectedBoneId; if (!bid) return;
+        const pre = captureSnapshot(); let rm = 0;
+        [anim.tracks, anim.posTracks, anim.scaleTracks].forEach(m => {
+          const l = m[bid]; if (!l) return;
+          const i = l.findIndex(k => Math.abs(k.t - state.time) < 0.06);
+          if (i >= 0) { l.splice(i, 1); rm++; }
+        });
+        if (rm) { pushHistory(pre); applyAnimationAtTime(state.time); renderAll(); showToast(`Keyframe dihapus.`); }
+        return;
+      }
+      pushHistory();
+      let count = 0;
+      const selSet = state.selectedKeys;
+      [anim.tracks, anim.posTracks, anim.scaleTracks].forEach(map => {
+        Object.keys(map || {}).forEach(bid => {
+          const before = map[bid].length;
+          map[bid] = map[bid].filter(k => !selSet.has(`${bid}|${k.t.toFixed(2)}`));
+          count += (before - map[bid].length);
+        });
+      });
+      const diamondCount = selSet.size;
+      state.selectedKeys = new Set();
+      applyAnimationAtTime(state.time);
+      renderAll();
+      showToast(`${diamondCount} keyframe (${count} track) dihapus.`);
+    }
+
+    function collectSelectedKeyEntries() {
+      const anim = currentAnim();
+      const selSet = state.selectedKeys;
+      if (!selSet.size) return [];
+      const entries = [];
+      let minT = Infinity;
+      ['tracks', 'posTracks', 'scaleTracks'].forEach(track => {
+        Object.entries(anim[track] || {}).forEach(([boneId, list]) => {
+          (list || []).forEach(k => {
+            if (selSet.has(`${boneId}|${k.t.toFixed(2)}`)) {
+              if (k.t < minT) minT = k.t;
+              entries.push({ track, boneId, t: k.t, data: JSON.parse(JSON.stringify(k)) });
+            }
+          });
+        });
+      });
+      return entries.map(e => ({ track: e.track, boneId: e.boneId, dt: e.t - minT, data: e.data }));
+    }
+
+    function copySelectedKeyframes(silent = false) {
+      const entries = collectSelectedKeyEntries();
+      if (!entries.length) {
+        if (!silent) showToast('Pilih minimal 1 keyframe dulu untuk Copy.');
+        return false;
+      }
+      state.clipboardKeys = entries;
+      const diamondKeys = new Set(entries.map(e => `${e.boneId}|${e.dt.toFixed(2)}`)).size;
+      if (!silent) showToast(`${diamondKeys}◆ keyframe disalin.`);
+      return true;
+    }
+
+    function cutSelectedKeyframes() {
+      if (!copySelectedKeyframes(true)) { showToast('Pilih keyframe dulu untuk Cut.'); return; }
+      const diamondKeys = state.selectedKeys.size;
+      deleteSelectedKeyframes();
+      showToast(`${diamondKeys}◆ keyframe di-cut.`);
+    }
+
+    function pasteKeyframesAt(targetTime, sourceEntries = state.clipboardKeys) {
+      if (!sourceEntries || !sourceEntries.length) { showToast('Clipboard keyframe kosong.'); return; }
+      const anim = currentAnim();
+      pushHistory();
+      const oldDur = anim.duration;
+      const oldEnd = getPlayEnd(anim);
+      const startT = Math.max(0, Math.round(targetTime * 20) / 20);
+      const maxSpan = Math.max(...sourceEntries.map(e => e.dt));
+      if (startT + maxSpan > anim.duration) {
+        const nextDur = clamp(Math.ceil((startT + maxSpan) * 10) / 10, 0.2, 30);
+        anim.duration = nextDur;
+        if (Math.abs(oldEnd - oldDur) < 0.01) anim.playEnd = nextDur;
+      }
+      const nextSel = new Set();
+      sourceEntries.forEach(e => {
+        if (!anim[e.track]) anim[e.track] = {};
+        if (!anim[e.track][e.boneId]) anim[e.track][e.boneId] = [];
+        const nt = clamp(Math.round((startT + e.dt) * 20) / 20, 0, anim.duration);
+        const list = anim[e.track][e.boneId];
+        const exIdx = list.findIndex(k => Math.abs(k.t - nt) < 0.03);
+        const payload = { ...JSON.parse(JSON.stringify(e.data)), t: nt };
+        if (exIdx >= 0) list[exIdx] = payload;
+        else { list.push(payload); list.sort((a, b) => a.t - b.t); }
+        nextSel.add(`${e.boneId}|${nt.toFixed(2)}`);
+      });
+      state.selectedKeys = nextSel;
+      state.time = clamp(startT, 0, anim.duration);
+      applyAnimationAtTime(state.time);
+      renderAll();
+      showToast(`${nextSel.size}◆ ditempel @ ${startT.toFixed(2)}s`);
+    }
+
+    function duplicateSelectedKeyframes() {
+      const entries = collectSelectedKeyEntries();
+      if (!entries.length) { showToast('Pilih keyframe dulu untuk Duplicate.'); return; }
+      const times = [...state.selectedKeys].map(k => parseFloat(k.split('|')[1]));
+      const minT = Math.min(...times), maxT = Math.max(...times);
+      const targetStart = times.length > 1 ? maxT + 0.15 : minT + 0.20;
+      const clampedStart = Math.min(30, Math.round(targetStart * 20) / 20);
+      pasteKeyframesAt(clampedStart, entries);
+      showToast(`${state.selectedKeys.size}◆ diduplikasi → @ ${clampedStart.toFixed(2)}s`);
+    }
+
+    const keyCtxMenu = document.getElementById('keyContextMenu');
+    function openKeyContextMenu(x, y, boneId, t, hasKey) {
+      closeContextMenu();
+      state.lastFocusPane = 'timeline';
+      state.keyCtxBoneId = boneId;
+      state.keyCtxTime = t;
+      state.keyCtxHasKey = hasKey;
+      const b = boneMap()[boneId];
+      const hasSel = hasKey || state.selectedKeys.size > 0;
+      document.getElementById('keyCtxHeader').textContent = hasKey
+        ? (state.selectedKeys.size > 1 ? `${state.selectedKeys.size} keyframes dipilih` : `${b?.name || 'Bone'} @ ${t.toFixed(2)}s`)
+        : `Lane ${b?.name || ''} @ ${t.toFixed(2)}s`;
+      const pasteLbl = document.getElementById('kctxPasteLabel');
+      pasteLbl.textContent = hasKey ? `Paste at Playhead (${state.time.toFixed(2)}s)` : `Paste Here (${t.toFixed(2)}s)`;
+      ['cut', 'copy', 'duplicate', 'delete'].forEach(act => {
+        const btn = keyCtxMenu.querySelector(`[data-kctx="${act}"]`);
+        btn.disabled = !hasSel; btn.classList.toggle('opacity-40', !hasSel);
+      });
+      const pasteBtn = keyCtxMenu.querySelector('[data-kctx="paste"]');
+      const hasClip = !!(state.clipboardKeys && state.clipboardKeys.length);
+      pasteBtn.disabled = !hasClip; pasteBtn.classList.toggle('opacity-40', !hasClip);
+      keyCtxMenu.classList.remove('hidden');
+      const mw = 212, mh = 232;
+      keyCtxMenu.style.left = `${Math.min(window.innerWidth - mw - 8, x)}px`;
+      keyCtxMenu.style.top = `${Math.min(window.innerHeight - mh - 8, y)}px`;
+    }
+
+    keyCtxMenu.querySelectorAll('.kctx-item').forEach(btn => btn.addEventListener('click', () => {
+      const act = btn.dataset.kctx;
+      const t = state.keyCtxTime, hasKey = state.keyCtxHasKey;
+      closeContextMenu();
+      if (act === 'jump') { state.time = clamp(t, 0, currentAnim().duration); state.playing = false; applyAnimationAtTime(state.time); renderAll(); }
+      else if (act === 'copy') copySelectedKeyframes();
+      else if (act === 'cut') cutSelectedKeyframes();
+      else if (act === 'paste') pasteKeyframesAt(hasKey ? state.time : t);
+      else if (act === 'duplicate') duplicateSelectedKeyframes();
+      else if (act === 'selectAll') { state.selectedKeys = getAllKeyframeIds(); renderTimeline(); showToast(`Semua keyframe dipilih (${state.selectedKeys.size}◆)`); }
+      else if (act === 'delete') deleteSelectedKeyframes();
+    }));
+
+    function startKeyframeDrag(e, clickedBoneId, clickedT, laneWidth) {
+      const anim = currentAnim(), dur = anim.duration;
+      const preSnap = captureSnapshot();
+      const origAnim = JSON.parse(JSON.stringify(anim));
+      const origSel = [...state.selectedKeys];
+      const startX = e.clientX;
+      let moved = false, lastDt = 0, lastRatio = 1;
+
+      const selTimes = origSel.map(s => parseFloat(s.split('|')[1]));
+      const anchorT = Math.min(...selTimes);
+      const maxT = Math.max(...selTimes);
+      const origSpan = maxT - anchorT;
+      const isStretch = origSel.length > 1 && origSpan > 0.001 && clickedT > anchorT + 0.001;
+      const origGrabOffset = isStretch ? (clickedT - anchorT) : 1;
+      const maxRatio = isStretch ? (dur - anchorT) / origSpan : 1;
+
+      const minDt = -anchorT;
+      const maxDt = dur - maxT;
+
+      const onMove = (ev) => {
+        if (!moved && Math.abs(ev.clientX - startX) < 4) return;
+        moved = true;
+        const rawDt = ((ev.clientX - startX) / Math.max(100, laneWidth)) * dur;
+        const origSet = new Set(origSel);
+        const nextSel = new Set();
+
+        let dt = 0, ratio = 1;
+        if (isStretch) {
+          const targetGrabT = clamp(clickedT + rawDt, anchorT + 0.05, dur);
+          ratio = clamp((targetGrabT - anchorT) / origGrabOffset, 0.1, maxRatio);
+          lastRatio = ratio;
+        } else {
+          dt = clamp(Math.round(rawDt * 20) / 20, minDt, maxDt);
+          lastDt = dt;
+        }
+
+        ['tracks', 'posTracks', 'scaleTracks'].forEach(key => {
+          const nextMap = {};
+          Object.entries(origAnim[key] || {}).forEach(([bid, list]) => {
+            nextMap[bid] = list.map(k => {
+              const tk = `${bid}|${k.t.toFixed(2)}`;
+              if (origSet.has(tk)) {
+                const nt = isStretch
+                  ? clamp(Math.round((anchorT + (k.t - anchorT) * ratio) * 20) / 20, 0, dur)
+                  : clamp(Math.round((k.t + dt) * 20) / 20, 0, dur);
+                nextSel.add(`${bid}|${nt.toFixed(2)}`);
+                return { ...k, t: nt };
+              }
+              return { ...k };
+            }).sort((a, b) => a.t - b.t);
+          });
+          anim[key] = nextMap;
+        });
+        state.selectedKeys = nextSel;
+        applyAnimationAtTime(state.time);
+        renderTimeline(); renderViewport(); updateInspector();
+        if (isStretch) showToast(`×${ratio.toFixed(2)} (anchor ${anchorT.toFixed(2)}s)`);
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        if (moved && isStretch && Math.abs(lastRatio - 1) > 0.005) {
+          pushHistory(preSnap);
+          showToast(`${state.selectedKeys.size}◆ ×${lastRatio.toFixed(2)}`);
+        } else if (moved && !isStretch && Math.abs(lastDt) > 0.001) {
+          pushHistory(preSnap);
+          showToast(`${state.selectedKeys.size}◆ ${lastDt >= 0 ? '+' : ''}${lastDt.toFixed(2)}s`);
+        } else if (!moved) {
+          setSingleBone(clickedBoneId);
+          state.time = clickedT; state.playing = false;
+          applyAnimationAtTime(clickedT);
+          renderAll();
+        }
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    }
+
+    function renderTimeline() {
+      const anim = currentAnim(), dur = anim.duration, playEnd = getPlayEnd(anim);
+      const pct = clamp((state.time / dur) * 100, 0, 100);
+      const endPct = clamp((playEnd / dur) * 100, 0, 100);
+      document.getElementById('curTimeLabel').textContent = `${state.time.toFixed(2)}s`;
+      const endInp = document.getElementById('playEndInput');
+      const durInp = document.getElementById('durationInput');
+      endInp.max = dur.toFixed(1);
+      if (document.activeElement !== endInp) endInp.value = playEnd.toFixed(1);
+      if (document.activeElement !== durInp) durInp.value = dur.toFixed(1);
+      document.getElementById('timeReadoutMini').textContent = `${state.time.toFixed(2)}s / ${playEnd.toFixed(2)}s`;
+      const selBadge = document.getElementById('keySelBadge');
+      selBadge.classList.toggle('hidden', state.selectedKeys.size === 0);
+      selBadge.textContent = `${state.selectedKeys.size}◆`;
+
+      const ruler = document.getElementById('timelineRuler'); ruler.innerHTML = '';
+      for (let i = 0; i <= 8; i++) {
+        const tk = document.createElement('div'); tk.className = 'absolute top-0 bottom-0 flex flex-col justify-between pointer-events-none'; tk.style.left = `${(i/8)*100}%`;
+        tk.innerHTML = `<span class="text-xs font-mono text-[var(--muted-foreground)] pl-1">${((dur/8)*i).toFixed(1)}s</span><span class="w-px h-2 bg-[var(--border)]"></span>`; ruler.appendChild(tk);
+      }
+      if (endPct < 99.9) {
+        const dim = document.createElement('div');
+        dim.className = 'absolute top-0 bottom-0 pointer-events-none';
+        dim.style.left = `${endPct}%`; dim.style.right = '0';
+        dim.style.background = 'rgba(100,116,139,0.22)';
+        ruler.appendChild(dim);
+      }
+      // Draggable End-time boundary handle
+      const endHandle = document.createElement('div');
+      endHandle.dataset.playendHandle = '1';
+      endHandle.title = `Batas akhir playback: ${playEnd.toFixed(2)}s (drag kiri/kanan untuk ubah)`;
+      endHandle.className = 'absolute top-0 bottom-0 w-3 -translate-x-1/2 cursor-ew-resize z-20 flex flex-col items-center';
+      endHandle.style.left = `${endPct}%`;
+      endHandle.innerHTML = `<div class="px-1 h-3.5 rounded-sm bg-[var(--warning)] text-slate-950 font-mono font-bold flex items-center justify-center leading-none shadow-sm" style="font-size:9px">◀</div><div class="w-[2px] flex-1 bg-[var(--warning)]"></div>`;
+      endHandle.addEventListener('pointerdown', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        state.lastFocusPane = 'timeline';
+        const preSnap = captureSnapshot();
+        const rRect = ruler.getBoundingClientRect();
+        let lastEnd = playEnd;
+        const onMove = (ev) => {
+          const frac = clamp((ev.clientX - rRect.left) / Math.max(1, rRect.width), 0, 1);
+          const nextEnd = clamp(Math.round(frac * dur * 20) / 20, 0.1, dur);
+          if (Math.abs(nextEnd - lastEnd) >= 0.001) {
+            lastEnd = nextEnd;
+            anim.playEnd = nextEnd;
+            renderTimeline();
+          }
+        };
+        const onUp = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          if (captureSnapshot() !== preSnap) {
+            pushHistory(preSnap);
+            showToast(`Batas akhir playback → ${anim.playEnd.toFixed(2)}s`);
+            if (state.mode === 'export') renderSpriteSheet();
+          }
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      });
+      ruler.appendChild(endHandle);
+
+      const head = document.createElement('div'); head.className = 'absolute top-0 bottom-0 w-0.5 bg-[var(--error)] pointer-events-none z-10'; head.style.left = `${pct}%`; head.innerHTML = '<div class="w-2.5 h-2.5 bg-[var(--error)] rounded-sm -translate-x-1"></div>'; ruler.appendChild(head);
+
+      const tracksEl = document.getElementById('timelineTracks'); tracksEl.innerHTML = '';
+      getOrderedBones().forEach(({ bone: b }) => {
+        const isSel = state.selectedBoneIds.has(b.id), merged = new Map();
+        (anim.tracks[b.id]||[]).forEach(k => merged.set(k.t.toFixed(2), { t:k.t, extra:false }));
+        (anim.posTracks[b.id]||[]).forEach(k => merged.set(k.t.toFixed(2), { t:k.t, extra:true }));
+        (anim.scaleTracks[b.id]||[]).forEach(k => merged.set(k.t.toFixed(2), { t:k.t, extra:true }));
+        const row = document.createElement('div');
+        row.dataset.boneId = b.id;
+        row.className = `flex items-center h-7 ${isSel?'bg-[var(--content)]':''}`;
+        const lbl = document.createElement('button'); lbl.className = `w-44 shrink-0 h-full px-3 text-left text-xs border-r border-[var(--border)] truncate flex items-center justify-between ${isSel?'font-semibold text-[var(--primary)]':'hover:bg-[var(--content)]'}`;
+        lbl.innerHTML = `<span class="truncate">${b.name}</span><span class="font-mono text-[var(--muted-foreground)]">${merged.size}◆</span>`;
+        lbl.addEventListener('click', () => { state.lastFocusPane='timeline'; setSingleBone(b.id); renderAll(); });
+
+        const lane = document.createElement('div'); lane.className = 'tl-lane relative flex-1 h-full';
+        if (endPct < 99.9) {
+          const laneDim = document.createElement('div');
+          laneDim.className = 'absolute top-0 bottom-0 pointer-events-none';
+          laneDim.style.left = `${endPct}%`; laneDim.style.right = '0';
+          laneDim.style.background = 'rgba(100,116,139,0.16)';
+          laneDim.style.borderLeft = '2px dashed var(--warning)';
+          laneDim.style.zIndex = '1';
+          lane.appendChild(laneDim);
+        }
+        const g = document.createElement('div'); g.className = 'absolute top-0 bottom-0 w-px bg-[var(--error)] opacity-60 pointer-events-none z-10'; g.style.left = `${pct}%`; lane.appendChild(g);
+
+        lane.addEventListener('contextmenu', (e) => {
+          if (e.target.closest('.key-diamond')) return;
+          e.preventDefault();
+          const lr = lane.getBoundingClientRect();
+          const tClick = Math.round(clamp((e.clientX - lr.left) / Math.max(1, lr.width), 0, 1) * dur * 20) / 20;
+          openKeyContextMenu(e.clientX, e.clientY, b.id, tClick, false);
+        });
+
+        merged.forEach(({ t, extra }, tKey) => {
+          const kId = `${b.id}|${tKey}`;
+          const isKeySel = state.selectedKeys.has(kId);
+          const dot = document.createElement('button');
+          dot.dataset.kid = kId;
+          dot.title = `${b.name} @ ${tKey}s`;
+          dot.className = `key-diamond absolute top-1/2 cursor-ew-resize border z-10 ${
+            isKeySel ? 'bg-[var(--primary)] border-white key-selected'
+            : Math.abs(t-state.time)<0.04 ? 'bg-[var(--error)] border-white z-20'
+            : extra ? 'bg-[var(--primary)] border-[var(--background)]'
+            : 'bg-[var(--warning)] border-[var(--background)]'
+          }`;
+          dot.style.left = `${clamp((t/dur)*100, 0, 100)}%`;
+          dot.addEventListener('pointerdown', (e) => {
+            if (e.button === 2) return;
+            e.stopPropagation();
+            state.lastFocusPane = 'timeline';
+            if (e.shiftKey) {
+              if (state.selectedKeys.has(kId)) state.selectedKeys.delete(kId);
+              else state.selectedKeys.add(kId);
+              renderTimeline();
+              return;
+            }
+            if (!state.selectedKeys.has(kId)) state.selectedKeys = new Set([kId]);
+            renderTimeline();
+            startKeyframeDrag(e, b.id, t, lane.getBoundingClientRect().width);
+          });
+          dot.addEventListener('contextmenu', (e) => {
+            e.preventDefault(); e.stopPropagation();
+            state.lastFocusPane = 'timeline';
+            if (!state.selectedKeys.has(kId)) { state.selectedKeys = new Set([kId]); renderTimeline(); }
+            openKeyContextMenu(e.clientX, e.clientY, b.id, t, true);
+          });
+          lane.appendChild(dot);
+        });
+        row.appendChild(lbl); row.appendChild(lane); tracksEl.appendChild(row);
+      });
+      updateKeyRangeHighlight();
+    }
+
+    function updateKeyRangeHighlight() {
+      const overlay = document.getElementById('tlRangeOverlay');
+      const block = document.getElementById('tlRangeBlock');
+      const ruler = document.getElementById('timelineRuler');
+      if (!overlay || !block || !ruler) return;
+      let rBlock = ruler.querySelector('[data-ruler-range]');
+      if (!state.selectedKeys.size) {
+        overlay.classList.add('hidden');
+        if (rBlock) rBlock.classList.add('hidden');
+        return;
+      }
+      const dur = currentAnim().duration || 1;
+      let minT = Infinity, maxT = -Infinity;
+      const selBones = new Set();
+      state.selectedKeys.forEach(kId => {
+        const sep = kId.lastIndexOf('|');
+        if (sep < 0) return;
+        const bid = kId.slice(0, sep);
+        const t = parseFloat(kId.slice(sep + 1));
+        if (Number.isNaN(t)) return;
+        selBones.add(bid);
+        if (t < minT) minT = t;
+        if (t > maxT) maxT = t;
+      });
+      // Only show range block highlight when selected keyframes span DIFFERENT timestamps
+      if (!Number.isFinite(minT) || (maxT - minT) <= 0.001) {
+        overlay.classList.add('hidden');
+        if (rBlock) rBlock.classList.add('hidden');
+        return;
+      }
+      const leftPct = clamp((minT / dur) * 100, 0, 100);
+      const widthPct = clamp(((maxT - minT) / dur) * 100, 0, 100 - leftPct);
+
+      if (!rBlock) {
+        rBlock = document.createElement('div');
+        rBlock.dataset.rulerRange = '1';
+        rBlock.className = 'absolute top-0 bottom-0 pointer-events-none z-[5]';
+        rBlock.style.background = 'rgba(59,130,246,0.22)';
+        rBlock.style.borderLeft = '2px solid var(--warning)';
+        rBlock.style.borderRight = '2px solid var(--primary)';
+        rBlock.style.borderBottom = '2px solid var(--primary)';
+        ruler.appendChild(rBlock);
+      }
+      rBlock.classList.remove('hidden');
+      rBlock.style.left = `${leftPct}%`;
+      rBlock.style.width = `${widthPct}%`;
+
+      let topY = Infinity, botY = -Infinity;
+      document.querySelectorAll('#timelineTracks > div[data-bone-id]').forEach(row => {
+        if (selBones.has(row.dataset.boneId)) {
+          topY = Math.min(topY, row.offsetTop);
+          botY = Math.max(botY, row.offsetTop + row.offsetHeight);
+        }
+      });
+      if (!Number.isFinite(topY)) {
+        overlay.classList.add('hidden');
+        return;
+      }
+      overlay.classList.remove('hidden');
+      block.style.left = `${leftPct}%`;
+      block.style.width = `${widthPct}%`;
+      block.style.top = `${topY}px`;
+      block.style.height = `${Math.max(1, botY - topY)}px`;
+    }
+
+    // Timeline Marquee Box Select on empty lane space
+    const tlWrap = document.getElementById('timelineTracksWrap');
+    const tlMarqueeEl = document.getElementById('timelineMarqueeBox');
+    document.getElementById('timelinePanel').addEventListener('pointerdown', () => { state.lastFocusPane = 'timeline'; });
+    tlWrap.addEventListener('pointerdown', (e) => {
+      if (e.button === 2 || e.target.closest('.key-diamond') || e.target.closest('button')) return;
+      const lane = e.target.closest('.tl-lane'); if (!lane) return;
+      state.lastFocusPane = 'timeline';
+      const wrapRect = tlWrap.getBoundingClientRect();
+      const x0 = e.clientX - wrapRect.left, y0 = e.clientY - wrapRect.top;
+      const additive = e.shiftKey, laneRect = lane.getBoundingClientRect();
+      let moved = false;
+
+      const onMove = (ev) => {
+        const x1 = ev.clientX - wrapRect.left, y1 = ev.clientY - wrapRect.top;
+        if (!moved && Math.hypot(x1 - x0, y1 - y0) > 5) moved = true;
+        if (!moved) return;
+        const rx = Math.min(x0, x1), ry = Math.min(y0, y1), rw = Math.abs(x1 - x0), rh = Math.abs(y1 - y0);
+        tlMarqueeEl.classList.remove('hidden');
+        tlMarqueeEl.style.left = `${rx}px`; tlMarqueeEl.style.top = `${ry}px`;
+        tlMarqueeEl.style.width = `${rw}px`; tlMarqueeEl.style.height = `${rh}px`;
+
+        const bx0 = wrapRect.left + rx, by0 = wrapRect.top + ry, bx1 = bx0 + rw, by1 = by0 + rh;
+        const next = additive ? new Set(state.selectedKeys) : new Set();
+        tlWrap.querySelectorAll('.key-diamond').forEach(dot => {
+          const dr = dot.getBoundingClientRect();
+          const cx = dr.left + dr.width / 2, cy = dr.top + dr.height / 2;
+          if (cx >= bx0 && cx <= bx1 && cy >= by0 && cy <= by1) next.add(dot.dataset.kid);
+        });
+        state.selectedKeys = next;
+        tlWrap.querySelectorAll('.key-diamond').forEach(dot => {
+          dot.classList.toggle('key-selected', state.selectedKeys.has(dot.dataset.kid));
+        });
+        const selBadge = document.getElementById('keySelBadge');
+        selBadge.classList.toggle('hidden', !state.selectedKeys.size);
+        selBadge.textContent = `${state.selectedKeys.size}◆`;
+        updateKeyRangeHighlight();
+      };
+
+      const onUp = (ev) => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        tlMarqueeEl.classList.add('hidden');
+        if (!moved) {
+          if (!additive) state.selectedKeys = new Set();
+          state.time = clamp((ev.clientX - laneRect.left) / laneRect.width, 0, 1) * currentAnim().duration;
+          applyAnimationAtTime(state.time);
+          renderAll();
+        } else {
+          showToast(`${state.selectedKeys.size} keyframe dipilih`);
+          renderTimeline();
+        }
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    });
+
+    const rulerEl = document.getElementById('timelineRuler');
+    const scrubTime = (e) => { const r=rulerEl.getBoundingClientRect(); state.time=clamp((e.clientX-r.left)/r.width,0,1)*currentAnim().duration; applyAnimationAtTime(state.time); renderViewport(); updateInspector(); renderTimeline(); };
+    rulerEl.addEventListener('pointerdown', (e) => {
+      if (e.button === 2 || e.target.closest('[data-playend-handle]')) return;
+      state.lastFocusPane='timeline'; state.playing=false; state.scrubbing=true; rulerEl.setPointerCapture(e.pointerId); scrubTime(e);
+    });
+    rulerEl.addEventListener('pointermove', (e) => { if (state.scrubbing) scrubTime(e); });
+    rulerEl.addEventListener('pointerup', () => { state.scrubbing=false; updateButtons(); });
+
+    // ---------- Export ----------
+    function renderSpriteSheet() {
+      const animId = document.getElementById('expAnimSelect').value, anim = ANIMATIONS[animId];
+      const activeDur = getPlayEnd(anim);
+      const frames = clamp(parseInt(document.getElementById('expFrames').value, 10) || 8, 2, 24);
+      const layout = document.getElementById('expLayout').value, pad = clamp(parseInt(document.getElementById('expPad').value, 10) || 0, 0, 24);
+      const fw=148, fh=186, cols=layout==='strip'?frames:Math.min(4,frames), rows=Math.ceil(frames/cols);
+      const sw=cols*fw+(cols+1)*pad, sh=rows*fh+(rows+1)*pad;
+      const canvas=document.getElementById('spriteSheetCanvas'); canvas.width=sw; canvas.height=sh;
+      const ctx=canvas.getContext('2d'); ctx.clearRect(0,0,sw,sh);
+      const metaFrames=[];
+      for (let i=0;i<frames;i++) {
+        const ox=pad+(i%cols)*(fw+pad), oy=pad+Math.floor(i/cols)*(fh+pad), t=(activeDur*i)/frames;
+        ctx.strokeStyle='rgba(100,116,139,0.45)'; ctx.setLineDash([4,3]); ctx.strokeRect(ox,oy,fw,fh); ctx.setLineDash([]);
+        ctx.save(); ctx.beginPath(); ctx.rect(ox,oy,fw,fh); ctx.clip();
+        drawCharacter(ctx, ox+fw/2, oy+fh*0.59, 0.72, { poseOverride: computePoseForTime(anim, t), showBones: false });
+        ctx.restore();
+        ctx.fillStyle=getThemeColor('--muted-foreground','#64748b'); ctx.font='11px monospace'; ctx.fillText(`#${i}`, ox+6, oy+14);
+        metaFrames.push({ name:`${animId}_${String(i).padStart(2,'0')}`, x:ox, y:oy, w:fw, h:fh, t:Number(t.toFixed(2)) });
+      }
+      document.getElementById('expResolutionBadge').textContent = `${sw} × ${sh} px`;
+      document.getElementById('expMetaSummary').textContent = `${cols}×${rows} sel · ${fw}×${fh}px · End ${activeDur.toFixed(2)}s / ${anim.duration.toFixed(1)}s`;
+      document.getElementById('metaPreviewBox').textContent = state.metaTab === 'json'
+        ? JSON.stringify({ image:`spritesheet_${animId}.png`, size:{w:sw,h:sh}, activeRangeSec:[0,Number(activeDur.toFixed(2))], fps:Math.max(1,Math.round(frames/activeDur)), frames:metaFrames.slice(0,4) }, null, 2)
+        : ['time_sec,bone_id,rotation_deg', ...Object.entries(anim.tracks).flatMap(([bid,ks])=>ks.filter(k=>k.t<=activeDur+0.001).map(k=>`${k.t.toFixed(2)},${bid},${k.v}`))].join('\n');
+    }
+
+    // ---------- UI Chrome ----------
+    function updateButtons() {
+      updateHistoryButtons();
+      document.querySelectorAll('.mode-btn').forEach(btn => { const act=btn.dataset.mode===state.mode; btn.className=`mode-btn px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap ${act?'bg-[var(--primary)] text-[var(--primary-foreground)]':'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`; });
+      document.querySelectorAll('.tool-btn').forEach(btn => {
+        const act = btn.dataset.tool === state.activeTool;
+        const isAdd = btn.dataset.tool === 'addbone', isPar = btn.dataset.tool === 'parent';
+        btn.className = `tool-btn px-2 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1 whitespace-nowrap ${
+          act ? (isAdd ? 'bg-[var(--success)] text-white' : isPar ? 'bg-[var(--warning)] text-slate-950 font-semibold' : 'bg-[var(--primary)] text-[var(--primary-foreground)]')
+          : 'text-[var(--muted-foreground)] hover:bg-[var(--content)]'
+        }`;
+      });
+      document.querySelectorAll('.lefttab-btn').forEach(btn => { const act=btn.dataset.lefttab===state.leftTab; btn.className=`lefttab-btn flex-1 px-3 py-2 border-b-2 ${act?'border-[var(--primary)] text-[var(--foreground)] bg-[var(--content)]':'border-transparent text-[var(--muted-foreground)]'}`; });
+      document.querySelectorAll('.metatab-btn').forEach(btn => { const act=btn.dataset.metatab===state.metaTab; btn.className=`metatab-btn px-2.5 py-1 rounded font-medium ${act?'bg-[var(--primary)] text-[var(--primary-foreground)]':'text-[var(--muted-foreground)]'}`; });
+
+      document.getElementById('slicerWorkspace').classList.toggle('hidden', state.mode!=='slicer');
+      document.getElementById('editorWorkspace').classList.toggle('hidden', state.mode!=='rig'&&state.mode!=='animate');
+      document.getElementById('exportWorkspace').classList.toggle('hidden', state.mode!=='export');
+      document.getElementById('timelinePanel').classList.toggle('opacity-50', state.mode==='rig');
+      document.getElementById('panelHierarchyWrap').classList.toggle('hidden', state.leftTab!=='hierarchy');
+      document.getElementById('panelAssets').classList.toggle('hidden', state.leftTab!=='assets');
+
+      document.getElementById('chainBadge').classList.toggle('hidden', state.activeTool!=='addbone');
+      document.getElementById('chainBadgeText').textContent = state.chainParentId && boneMap()[state.chainParentId] ? `Chain: ${boneMap()[state.chainParentId].name}` : '+ Bone';
+      document.getElementById('parentBadge').classList.toggle('hidden', state.activeTool!=='parent');
+      const parSrc = state.parentSourceId ? boneMap()[state.parentSourceId] : null;
+      document.getElementById('parentBadgeText').textContent = parSrc ? `${parSrc.name} → Parent` : 'Select Child';
+      document.getElementById('parentMakeRootBtn').classList.toggle('hidden', !(parSrc && parSrc.parent));
+      document.getElementById('playBtn').textContent = state.playing ? '⏸ Pause' : '▶ Play';
+      document.getElementById('recBtn').className = state.recording ? 'px-2.5 py-1 rounded-lg border border-[var(--error)] bg-[var(--error)] text-white font-semibold flex items-center gap-1.5' : 'px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--content)] font-semibold flex items-center gap-1.5';
+      document.getElementById('recDot').className = state.recording ? 'w-2.5 h-2.5 rounded-full bg-white rec-pulse' : 'w-2.5 h-2.5 rounded-full bg-[var(--error)]';
+      document.getElementById('recOverlayBadge').classList.toggle('hidden', !(state.recording&&state.mode==='animate'));
+      document.getElementById('toggleBonesBtn').textContent = `Bones: ${state.showBones?'ON':'OFF'}`;
+      const ikBtn = document.getElementById('toggleIkBtn'); ikBtn.textContent = `IK Lock: ${state.ikLock?'ON':'OFF'}`; ikBtn.className = state.ikLock ? 'px-2 py-1 rounded border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] font-medium' : 'px-2 py-1 rounded border border-[var(--border)] font-medium';
+      document.getElementById('toggleOnionBtn').textContent = `Onion: ${state.showOnion?'ON':'OFF'}`;
+      document.getElementById('toggleGizmoBtn').textContent = `Gizmo: ${state.showGizmo?'ON':'OFF'}`;
+      syncAnimUI();
+    }
+
+    // ---------- Custom Animation Dropdown & Create Modal ----------
+    function syncAnimUI() {
+      const anim = currentAnim();
+      const lbl = document.getElementById('animDropdownLabel');
+      if (lbl && anim) lbl.textContent = anim.name;
+      const expSel = document.getElementById('expAnimSelect');
+      if (expSel) {
+        const prev = expSel.value;
+        expSel.innerHTML = '';
+        Object.entries(ANIMATIONS).forEach(([id, data]) => {
+          const o = document.createElement('option');
+          o.value = id; o.textContent = data.name;
+          expSel.appendChild(o);
+        });
+        expSel.value = ANIMATIONS[prev] ? prev : state.currentAnimId;
+      }
+    }
+
+    function openAnimDropdown() {
+      const menu = document.getElementById('animDropdownMenu');
+      const btn = document.getElementById('animDropdownBtn');
+      const wasOpen = !menu.classList.contains('hidden');
+      closeContextMenu();
+      if (wasOpen) return;
+
+      menu.innerHTML = '';
+      const entries = Object.entries(ANIMATIONS);
+      entries.forEach(([id, data]) => {
+        const isAct = id === state.currentAnimId;
+        const row = document.createElement('div');
+        row.className = `flex items-center justify-between gap-1 px-2.5 py-1.5 cursor-pointer hover:bg-[var(--content)] ${isAct ? 'text-[var(--primary)] font-semibold' : ''}`;
+        const left = document.createElement('div');
+        left.className = 'flex items-center gap-2 min-w-0 flex-1';
+        left.innerHTML = `<span class="w-1.5 h-1.5 rounded-full shrink-0 ${isAct ? 'bg-[var(--primary)]' : 'bg-transparent'}"></span><span class="truncate">${data.name}</span>`;
+        const right = document.createElement('div');
+        right.className = 'flex items-center gap-1.5 shrink-0';
+        const durBadge = document.createElement('span');
+        durBadge.className = 'font-mono text-[var(--muted-foreground)]';
+        durBadge.textContent = `${data.duration.toFixed(1)}s`;
+        right.appendChild(durBadge);
+        if (!BUILTIN_ANIM_IDS.has(id) && entries.length > 1) {
+          const del = document.createElement('button');
+          del.type = 'button';
+          del.textContent = '×';
+          del.title = 'Delete';
+          del.className = 'px-1 rounded text-[var(--muted-foreground)] hover:text-[var(--error)] hover:bg-[var(--card)] font-bold';
+          del.addEventListener('click', (e) => {
+            e.stopPropagation();
+            pushHistory();
+            delete ANIMATIONS[id];
+            if (state.currentAnimId === id) {
+              state.currentAnimId = Object.keys(ANIMATIONS)[0];
+              state.selectedKeys = new Set();
+              state.time = 0;
+              applyAnimationAtTime(0);
+            }
+            saveAnimations();
+            closeContextMenu();
+            renderAll();
+            showToast(`Deleted "${data.name}"`);
+          });
+          right.appendChild(del);
+        }
+        row.appendChild(left);
+        row.appendChild(right);
+        row.addEventListener('click', () => {
+          state.currentAnimId = id;
+          state.selectedKeys = new Set();
+          state.time = 0;
+          state.playing = false;
+          applyAnimationAtTime(0);
+          closeContextMenu();
+          renderAll();
+        });
+        menu.appendChild(row);
+      });
+
+      const sep = document.createElement('div');
+      sep.className = 'my-1 border-t border-[var(--card-border)]';
+      menu.appendChild(sep);
+
+      const createBtn = document.createElement('button');
+      createBtn.type = 'button';
+      createBtn.className = 'w-full px-2.5 py-1.5 text-left hover:bg-[var(--content)] text-[var(--primary)] font-semibold flex items-center gap-1.5';
+      createBtn.innerHTML = '<span>＋</span><span>Create New Animation</span>';
+      createBtn.addEventListener('click', () => {
+        closeContextMenu();
+        openNewAnimModal();
+      });
+      menu.appendChild(createBtn);
+
+      menu.classList.remove('hidden');
+      const r = btn.getBoundingClientRect();
+      const mh = menu.offsetHeight || (entries.length * 30 + 42);
+      const mw = 224;
+      const top = r.top - mh - 6 >= 8 ? (r.top - mh - 6) : Math.min(window.innerHeight - mh - 8, r.bottom + 6);
+      menu.style.left = `${Math.min(window.innerWidth - mw - 8, Math.max(8, r.left))}px`;
+      menu.style.top = `${top}px`;
+    }
+
+    function openNewAnimModal() {
+      const modal = document.getElementById('newAnimModal');
+      const nameInp = document.getElementById('newAnimNameInput');
+      const durInp = document.getElementById('newAnimDurInput');
+      nameInp.value = '';
+      durInp.value = '2.0';
+      modal.classList.remove('hidden');
+      setTimeout(() => nameInp.focus(), 20);
+    }
+    function closeNewAnimModal() {
+      document.getElementById('newAnimModal').classList.add('hidden');
+    }
+    function confirmCreateAnimation() {
+      const rawName = document.getElementById('newAnimNameInput').value.trim();
+      if (!rawName) { document.getElementById('newAnimNameInput').focus(); return; }
+      const rawDur = parseFloat(document.getElementById('newAnimDurInput').value);
+      const dur = clamp(Number.isNaN(rawDur) ? 2.0 : Math.round(rawDur * 10) / 10, 0.2, 30);
+      const slug = rawName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'anim';
+      let id = slug, idx = 2;
+      while (ANIMATIONS[id]) id = `${slug}_${idx++}`;
+      pushHistory();
+      ANIMATIONS[id] = { name: rawName, duration: dur, playEnd: dur, tracks: {}, posTracks: {}, scaleTracks: {} };
+      state.currentAnimId = id;
+      state.selectedKeys = new Set();
+      state.time = 0;
+      state.playing = false;
+      state.mode = 'animate';
+      applyAnimationAtTime(0);
+      saveAnimations();
+      closeNewAnimModal();
+      renderAll();
+      showToast(`Created "${rawName}" (${dur.toFixed(1)}s)`);
+    }
+
+    function renderAll() {
+      updateButtons();
+      if (state.mode==='slicer') { renderSlicer(); return; }
+      if (state.mode==='export') { renderSpriteSheet(); return; }
+      renderHierarchy(); renderAssets(); renderViewport(); updateInspector(); renderTimeline();
+    }
+
+    // ---------- Listeners ----------
+    document.getElementById('undoBtn').addEventListener('click', doUndo);
+    document.getElementById('redoBtn').addEventListener('click', doRedo);
+    document.getElementById('animDropdownBtn').addEventListener('click', (e) => { e.stopPropagation(); openAnimDropdown(); });
+    document.getElementById('closeNewAnimBtn').addEventListener('click', closeNewAnimModal);
+    document.getElementById('cancelNewAnimBtn').addEventListener('click', closeNewAnimModal);
+    document.getElementById('confirmNewAnimBtn').addEventListener('click', confirmCreateAnimation);
+    document.getElementById('newAnimModal').addEventListener('click', (e) => { if (e.target.id === 'newAnimModal') closeNewAnimModal(); });
+    ['newAnimNameInput', 'newAnimDurInput'].forEach(id => {
+      document.getElementById(id).addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); confirmCreateAnimation(); }
+        else if (e.key === 'Escape') { e.preventDefault(); closeNewAnimModal(); }
+      });
+    });
+
+    document.querySelectorAll('.mode-btn').forEach(b => b.addEventListener('click', () => {
+      state.mode=b.dataset.mode; closeContextMenu();
+      state.parentSourceId=null; state.parentHoverId=null;
+      if (state.mode==='rig') { state.playing=false; state.bones.forEach(bn=>{bn.rot=bn.restRot;bn.x=bn.restX;bn.y=bn.restY;bn.scaleX=bn.restScaleX;bn.scaleY=bn.restScaleY;}); }
+      else if (state.mode==='animate') { if (state.activeTool==='addbone'||state.activeTool==='parent') state.activeTool='transform'; state.chainParentId=null; applyAnimationAtTime(state.time); }
+      renderAll();
+    }));
+    document.querySelectorAll('.tool-btn').forEach(b => b.addEventListener('click', () => {
+      const next = b.dataset.tool;
+      state.activeTool = next;
+      if (next !== 'addbone') state.chainParentId = null;
+      if (next === 'parent') {
+        state.parentSourceId = state.selectedBoneIds.size === 1 ? state.selectedBoneId : null;
+        state.parentHoverId = null;
+      } else {
+        state.parentSourceId = null; state.parentHoverId = null;
+      }
+      state.showGizmo = true;
+      renderAll();
+    }));
+    document.querySelectorAll('.lefttab-btn').forEach(b => b.addEventListener('click', () => { state.leftTab=b.dataset.lefttab; updateButtons(); }));
+    document.querySelectorAll('.metatab-btn').forEach(b => b.addEventListener('click', () => { state.metaTab=b.dataset.metatab; updateButtons(); renderSpriteSheet(); }));
+
+    document.getElementById('autoSliceBtn').addEventListener('click', () => runAutoSlice(false));
+    document.getElementById('applyGridBtn').addEventListener('click', runGridSlice);
+    document.getElementById('manualSliceToolBtn').addEventListener('click', () => { state.manualSliceMode=!state.manualSliceMode; renderSlicer(); });
+    document.getElementById('clearSlicesBtn').addEventListener('click', () => { state.slices=[]; state.selectedSliceId=null; renderSlicer(); renderAssets(); });
+    document.getElementById('sliceNameInput').addEventListener('input', (e) => {
+      const s = sliceMap()[state.selectedSliceId];
+      if (!s) return;
+      s.name = e.target.value;
+      // Sync attached bones' names with renamed sprite
+      state.bones.forEach(bn => { if (bn.spriteId === s.id) bn.name = s.name; });
+      renderAssets(); renderHierarchy(); renderTimeline();
+    });
+    document.getElementById('anchorXNum').addEventListener('input', (e) => { const s=sliceMap()[state.selectedSliceId]; if (s) { s.pivotX=clamp(parseFloat(e.target.value)||0,0,1); renderSlicer(); renderViewport(); } });
+    document.getElementById('anchorYNum').addEventListener('input', (e) => { const s=sliceMap()[state.selectedSliceId]; if (s) { s.pivotY=clamp(parseFloat(e.target.value)||0,0,1); renderSlicer(); renderViewport(); } });
+    document.getElementById('deleteSliceBtn').addEventListener('click', () => {
+      const delId = state.selectedSliceId;
+      state.bones.forEach(bn => { if (bn.spriteId === delId) bn.spriteId = null; });
+      state.slices = state.slices.filter(s => s.id !== delId);
+      state.selectedSliceId = state.slices[0]?.id || null;
+      renderSlicer(); renderAssets();
+    });
+    document.getElementById('slicerFileInput').addEventListener('change', (e) => {
+      const f=e.target.files?.[0]; if (!f) return; const img=new Image();
+      img.onload=()=>{ const sc=Math.min(1,720/Math.max(img.width,img.height)), c=document.createElement('canvas'); c.width=Math.round(img.width*sc); c.height=Math.round(img.height*sc); c.getContext('2d').drawImage(img,0,0,c.width,c.height); state.sheetCanvas=c; runAutoSlice(false); };
+      img.src=URL.createObjectURL(f);
+    });
+    document.getElementById('resetDemoSheetBtn').addEventListener('click', () => { state.sheetCanvas=createDemoSpriteSheetCanvas(); runAutoSlice(false); });
+    document.getElementById('goRigBtn').addEventListener('click', () => { state.mode='rig'; state.leftTab='assets'; renderAll(); });
+
+    document.getElementById('endChainBtn').addEventListener('click', () => { state.chainParentId=null; state.activeTool='transform'; renderAll(); });
+    document.getElementById('endParentBtn').addEventListener('click', () => { state.parentSourceId=null; state.parentHoverId=null; state.activeTool='transform'; renderAll(); });
+    document.getElementById('parentMakeRootBtn').addEventListener('click', () => {
+      const srcId = state.parentSourceId; if (!srcId) return;
+      reparentBonePreserveWorld(srcId, null);
+      state.parentSourceId=null; state.parentHoverId=null; state.activeTool='transform';
+      setSingleBone(srcId); renderAll();
+    });
+    document.getElementById('clearRigBtn').addEventListener('click', () => { pushHistory(); state.bones=[]; setSingleBone(null); state.chainParentId=null; state.parentSourceId=null; state.parentHoverId=null; state.activeTool='addbone'; state.mode='rig'; state.playing=false; renderAll(); showToast('Rig cleared'); });
+    document.getElementById('loadDemoRigBtn').addEventListener('click', () => { pushHistory(); state.bones=JSON.parse(JSON.stringify(INITIAL_BONES)); setSingleBone('shin_l'); state.chainParentId=null; state.parentSourceId=null; state.parentHoverId=null; state.activeTool='transform'; if(state.mode==='animate')applyAnimationAtTime(state.time); renderAll(); });
+    document.getElementById('inspNameInput').addEventListener('input', (e) => { const b=boneMap()[state.selectedBoneId]; if (b) { b.name=e.target.value; renderHierarchy(); renderTimeline(); } });
+    document.getElementById('deleteBoneBtn').addEventListener('click', () => deleteBoneSubtree([...state.selectedBoneIds]));
+    document.getElementById('resetViewBtn').addEventListener('click', () => { state.panX=0; state.panY=0; state.zoom=1.0; renderViewport(); });
+
+    document.getElementById('playBtn').addEventListener('click', () => {
+      if (state.mode === 'rig') state.mode = 'animate';
+      if (!state.playing && state.time >= getPlayEnd() - 0.01) state.time = 0;
+      state.playing = !state.playing; state.lastFrameTs = performance.now(); renderAll();
+    });
+    document.getElementById('stopBtn').addEventListener('click', () => { state.playing=false; state.time=0; applyAnimationAtTime(0); renderAll(); });
+    document.getElementById('recBtn').addEventListener('click', () => { state.recording=!state.recording; updateButtons(); });
+    document.getElementById('keyPosBtn').addEventListener('click', () => { const b=boneMap()[state.selectedBoneId]; if(!b)return; pushHistory(); if(state.ikLock&&b.parent)recordRotation(b.parent,state.time,boneMap()[b.parent].rot); else recordPosition(b.id,state.time,b.x,b.y); });
+    document.getElementById('keyRotBtn').addEventListener('click', () => { const b=boneMap()[state.selectedBoneId]; if(!b)return; pushHistory(); recordRotation(b.id,state.time,b.rot); });
+    document.getElementById('keyScaleBtn').addEventListener('click', () => { const b=boneMap()[state.selectedBoneId]; if(!b)return; pushHistory(); recordScale(b.id,state.time,b.scaleX,b.scaleY); });
+    document.getElementById('addKeyBtn').addEventListener('click', () => {
+      const sel=getSelectedBones(); if(!sel.length)return; pushHistory();
+      sel.forEach(b=>{ recordRotation(b.id,state.time,b.rot,true); recordPosition(b.id,state.time,b.x,b.y,true); recordScale(b.id,state.time,b.scaleX,b.scaleY,true); });
+      showToast(`${sel.length} pose @ ${state.time.toFixed(2)}s`);
+      renderTimeline();
+    });
+    document.getElementById('delKeyBtn').addEventListener('click', deleteSelectedKeyframes);
+    document.getElementById('loopCheck').addEventListener('change', (e) => { state.loop=e.target.checked; });
+    document.getElementById('playEndInput').addEventListener('change', (e) => {
+      const anim = currentAnim();
+      const raw = parseFloat(e.target.value);
+      if (Number.isNaN(raw)) { renderTimeline(); return; }
+      pushHistory();
+      anim.playEnd = clamp(Math.round(raw * 20) / 20, 0.1, anim.duration);
+      saveAnimations();
+      renderTimeline(); if (state.mode === 'export') renderSpriteSheet();
+      showToast(`End ${anim.playEnd.toFixed(2)}s`);
+    });
+    document.getElementById('durationInput').addEventListener('change', (e) => {
+      const anim = currentAnim();
+      const raw = parseFloat(e.target.value);
+      if (Number.isNaN(raw)) { renderTimeline(); return; }
+      const oldDur = anim.duration, oldEnd = getPlayEnd(anim);
+      pushHistory();
+      anim.duration = clamp(Math.round(raw * 10) / 10, 0.2, 30);
+      if (Math.abs(oldEnd - oldDur) < 0.01 || oldEnd > anim.duration) anim.playEnd = anim.duration;
+      if (state.time > anim.duration) { state.time = anim.duration; applyAnimationAtTime(state.time); }
+      saveAnimations();
+      renderAll();
+      showToast(`Dur ${anim.duration.toFixed(1)}s`);
+    });
+    document.getElementById('toggleBonesBtn').addEventListener('click', () => { state.showBones=!state.showBones; updateButtons(); renderViewport(); });
+    document.getElementById('toggleIkBtn').addEventListener('click', () => { state.ikLock=!state.ikLock; renderAll(); });
+    document.getElementById('toggleOnionBtn').addEventListener('click', () => { state.showOnion=!state.showOnion; updateButtons(); renderViewport(); });
+    document.getElementById('toggleGizmoBtn').addEventListener('click', () => { state.showGizmo=!state.showGizmo; updateButtons(); renderViewport(); });
+    document.getElementById('resetPoseBtn').addEventListener('click', () => { pushHistory(); state.bones.forEach(b=>{b.rot=b.restRot;b.x=b.restX;b.y=b.restY;b.scaleX=b.restScaleX;b.scaleY=b.restScaleY;}); if(state.mode==='animate')applyAnimationAtTime(state.time); renderAll(); });
+    ['expAnimSelect','expFrames','expLayout','expPad'].forEach(id => document.getElementById(id).addEventListener('input', renderSpriteSheet));
+    document.getElementById('downloadSheetBtn').addEventListener('click', () => { const a=document.createElement('a'); a.download='spritesheet_demo.png'; a.href=document.getElementById('spriteSheetCanvas').toDataURL('image/png'); a.click(); });
+
+    window.addEventListener('keydown', (e) => {
+      if (['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)) return;
+      if (e.key === 'Escape') { closeContextMenu(); closeNewAnimModal(); state.chainParentId=null; state.parentSourceId=null; state.parentHoverId=null; if(state.activeTool==='addbone'||state.activeTool==='parent')state.activeTool='transform'; renderAll(); return; }
+      const mod = e.ctrlKey || e.metaKey;
+      const k = e.key.toLowerCase();
+
+      // Global Undo / Redo (Viewport, Hierarchy, Inspector & Timeline!)
+      if (mod && k === 'z' && !e.shiftKey) { e.preventDefault(); doUndo(); return; }
+      if ((mod && k === 'y') || (mod && k === 'z' && e.shiftKey)) { e.preventDefault(); doRedo(); return; }
+
+      // Context-aware Ctrl+A (Timeline -> all keyframes, Viewport/Hierarchy -> all bones!)
+      if (mod && k === 'a') {
+        e.preventDefault();
+        if (state.lastFocusPane === 'timeline') {
+          state.selectedKeys = getAllKeyframeIds();
+          renderTimeline();
+          showToast(`Semua keyframe dipilih (${state.selectedKeys.size}◆)`);
+        } else {
+          state.selectedBoneIds = new Set(state.bones.map(b => b.id));
+          state.selectedBoneId = state.bones[0]?.id || null;
+          renderAll();
+          showToast(`Semua bone dipilih (${state.selectedBoneIds.size})`);
+        }
+        return;
+      }
+
+      // Context-aware Ctrl+C / X / V / D (Timeline -> keyframes, Viewport/Hierarchy -> bones)
+      if (mod && ['c','x','v','d'].includes(k)) {
+        if (state.lastFocusPane === 'timeline') {
+          e.preventDefault();
+          if (k === 'c') copySelectedKeyframes();
+          else if (k === 'x') cutSelectedKeyframes();
+          else if (k === 'v') pasteKeyframesAt(state.time);
+          else if (k === 'd') duplicateSelectedKeyframes();
+          return;
+        }
+        if (state.selectedBoneId) {
+          const b = boneMap()[state.selectedBoneId];
+          if (k==='c' && b) { e.preventDefault(); state.clipboardBones=JSON.parse(JSON.stringify(getSubtreeBones(b.id))); showToast(`Copied "${b.name}"`); }
+          else if (k==='x' && b) { e.preventDefault(); state.clipboardBones=JSON.parse(JSON.stringify(getSubtreeBones(b.id))); deleteBoneSubtree(b.id); }
+          else if (k==='v' && state.clipboardBones) { e.preventDefault(); pushHistory(); const p=cloneSubtree(state.clipboardBones,b?.id||null,16,16); setSingleBone(p.id); renderAll(); }
+          else if (k==='d' && b) { e.preventDefault(); pushHistory(); const p=cloneSubtree(getSubtreeBones(b.id),b.parent,20,12); setSingleBone(p.id); renderAll(); }
+          return;
+        }
+      }
+
+      // Context-aware Delete / Backspace
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        if (state.lastFocusPane === 'timeline' && state.selectedKeys.size > 0) deleteSelectedKeyframes();
+        else if (state.selectedBoneIds.size > 0) deleteBoneSubtree([...state.selectedBoneIds]);
+      } else if (e.key==='F2' && state.selectedBoneId) { const i=document.getElementById('inspNameInput'); i.focus(); i.select(); }
+      else if (e.key==='1') { state.activeTool='transform'; state.chainParentId=null; state.parentSourceId=null; state.parentHoverId=null; renderAll(); }
+      else if (e.key==='2') { state.activeTool='scale'; state.chainParentId=null; state.parentSourceId=null; state.parentHoverId=null; renderAll(); }
+      else if (e.key==='3') { state.activeTool='rotation'; state.chainParentId=null; state.parentSourceId=null; state.parentHoverId=null; renderAll(); }
+      else if (e.key==='4') { state.activeTool='addbone'; state.parentSourceId=null; state.parentHoverId=null; renderAll(); }
+      else if (e.key==='5') { state.activeTool='parent'; state.chainParentId=null; state.parentSourceId=state.selectedBoneIds.size===1?state.selectedBoneId:null; state.parentHoverId=null; renderAll(); }
+      else if (e.code==='Space' && state.mode!=='slicer') { e.preventDefault(); document.getElementById('playBtn').click(); }
+      else if (k==='r') document.getElementById('recBtn').click();
+      else if (k==='k') document.getElementById('addKeyBtn').click();
+    });
+
+    function tick(ts) {
+      if (state.playing && state.mode==='animate') {
+        const dt=(ts-state.lastFrameTs)/1000; state.lastFrameTs=ts; state.time+=dt;
+        const endT = getPlayEnd(currentAnim());
+        if (state.time > endT) {
+          if (state.loop) state.time %= endT;
+          else { state.time = endT; state.playing = false; updateButtons(); }
+        }
+        applyAnimationAtTime(state.time); renderViewport(); updateInspector(); renderTimeline();
+      }
+      requestAnimationFrame(tick);
+    }
+
+    window.addEventListener('themechange', () => { if(state.mode==='slicer')renderSlicer(); else if(state.mode==='export')renderSpriteSheet(); else renderViewport(); });
+    window.addEventListener('resize', () => { if(state.mode==='rig'||state.mode==='animate')renderViewport(); });
+
+    buildAnchorGrid9();
+    runAutoSlice(true);
+    applyAnimationAtTime(state.time);
+    updateHistoryButtons();
+    renderAll();
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>
