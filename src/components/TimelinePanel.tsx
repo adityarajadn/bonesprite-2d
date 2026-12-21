@@ -3,7 +3,7 @@ import { BUILTIN_ANIM_IDS, cloneAnimations } from '../data/defaults';
 import { getOrderedBones } from '../engine/hierarchy';
 import { clamp, getPlayEnd } from '../engine/math';
 import { useEditorStore } from '../store/useEditorStore';
-import type { AnimationClip, TrackKey } from '../types/editor';
+import { ALL_TRACK_KEYS, type AnimationClip } from '../types/editor';
 
 export function TimelinePanel() {
   const mode = useEditorStore((s) => s.mode);
@@ -196,6 +196,8 @@ export function TimelinePanel() {
         tracks: {},
         posTracks: {},
         scaleTracks: {},
+        lenTracks: {},
+        zTracks: {},
       };
 
       let dt = 0;
@@ -209,9 +211,9 @@ export function TimelinePanel() {
         lastDt = dt;
       }
 
-      (['tracks', 'posTracks', 'scaleTracks'] as TrackKey[]).forEach((tk) => {
+      ALL_TRACK_KEYS.forEach((tk) => {
         const nextMap: Record<string, unknown[]> = {};
-        Object.entries(origAnim[tk]).forEach(([bid, list]) => {
+        Object.entries(origAnim[tk] || {}).forEach(([bid, list]) => {
           const typedList = list as unknown as Array<{ t: number } & Record<string, number>>;
           nextMap[bid] = typedList
             .map((k: { t: number } & Record<string, number>) => {
@@ -454,6 +456,8 @@ export function TimelinePanel() {
               (anim.tracks[b.id] || []).forEach((k) => merged.set(k.t.toFixed(2), { t: k.t, extra: false }));
               (anim.posTracks[b.id] || []).forEach((k) => merged.set(k.t.toFixed(2), { t: k.t, extra: true }));
               (anim.scaleTracks[b.id] || []).forEach((k) => merged.set(k.t.toFixed(2), { t: k.t, extra: true }));
+              (anim.lenTracks?.[b.id] || []).forEach((k) => merged.set(k.t.toFixed(2), { t: k.t, extra: true }));
+              (anim.zTracks?.[b.id] || []).forEach((k) => merged.set(k.t.toFixed(2), { t: k.t, extra: true }));
 
               return (
                 <div key={b.id} data-bone-id={b.id} className={`tl-row ${isSel ? 'selected' : ''}`}>

@@ -149,6 +149,11 @@ export function autoSliceCanvas(src: HTMLCanvasElement, startCounter: number): {
     ...bx,
     pivotX: 0.5,
     pivotY: 0.5,
+    offsetX: 0,
+    offsetY: 0,
+    rotation: 0,
+    scaleX: 1,
+    scaleY: 1,
   }));
 
   if (src.width === 520 && src.height === 300 && slices.length === 7) {
@@ -186,6 +191,11 @@ export function gridSliceCanvas(
         h: Math.round(ch),
         pivotX: 0.5,
         pivotY: 0.5,
+        offsetX: 0,
+        offsetY: 0,
+        rotation: 0,
+        scaleX: 1,
+        scaleY: 1,
       });
     }
   }

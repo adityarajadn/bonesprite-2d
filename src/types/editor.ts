@@ -1,5 +1,6 @@
 export type EditorMode = 'slicer' | 'rig' | 'animate' | 'export';
 export type ViewportTool = 'transform' | 'scale' | 'rotation' | 'addbone' | 'parent';
+export type SpriteEditorTool = 'transform' | 'scale' | 'rotation';
 export type LeftTab = 'hierarchy' | 'assets';
 export type MetaTab = 'json' | 'csv';
 export type EasingMode = 'easeInOut' | 'linear' | 'step';
@@ -27,6 +28,11 @@ export interface SpriteSlice {
   h: number;
   pivotX: number;
   pivotY: number;
+  offsetX: number;
+  offsetY: number;
+  rotation: number;
+  scaleX: number;
+  scaleY: number;
 }
 
 export interface Bone {
@@ -47,6 +53,7 @@ export interface Bone {
   scaleX: number;
   scaleY: number;
   z: number;
+  restZ?: number;
   visible: boolean;
   builtinPart: BuiltinPartKey | null;
   spriteId: string | null;
@@ -76,9 +83,13 @@ export interface AnimationClip {
   tracks: Record<string, RotKeyframe[]>;
   posTracks: Record<string, PosKeyframe[]>;
   scaleTracks: Record<string, ScaleKeyframe[]>;
+  lenTracks: Record<string, RotKeyframe[]>;
+  zTracks: Record<string, RotKeyframe[]>;
 }
 
-export type TrackKey = 'tracks' | 'posTracks' | 'scaleTracks';
+export type TrackKey = 'tracks' | 'posTracks' | 'scaleTracks' | 'lenTracks' | 'zTracks';
+
+export const ALL_TRACK_KEYS: TrackKey[] = ['tracks', 'posTracks', 'scaleTracks', 'lenTracks', 'zTracks'];
 
 export interface ClipboardKeyEntry {
   track: TrackKey;
@@ -105,6 +116,8 @@ export interface PoseOverride {
   y: number;
   scaleX: number;
   scaleY: number;
+  length: number;
+  z: number;
 }
 
 export interface OrderedBone {

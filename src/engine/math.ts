@@ -11,6 +11,29 @@ import type {
 export const clamp = (v: number, min: number, max: number): number =>
   Math.max(min, Math.min(max, v));
 
+export function normalizeDeg(deg: number): number {
+  let d = deg;
+  while (d > 180) d -= 360;
+  while (d <= -180) d += 360;
+  return d;
+}
+
+export function snapAngle(deg: number, step = 90): number {
+  return normalizeDeg(Math.round(deg / step) * step);
+}
+
+export function snapOrthogonal(
+  originX: number,
+  originY: number,
+  targetX: number,
+  targetY: number,
+): { x: number; y: number; axis: 'H' | 'V' } {
+  const dx = targetX - originX;
+  const dy = targetY - originY;
+  if (Math.abs(dx) >= Math.abs(dy)) return { x: targetX, y: originY, axis: 'H' };
+  return { x: originX, y: targetY, axis: 'V' };
+}
+
 export const distToSeg = (
   px: number,
   py: number,
@@ -109,12 +132,16 @@ export function computePoseForTime(
   for (const b of bones) {
     const pos = samplePos(anim.posTracks[b.id], t, b.restX, b.restY, easing);
     const sc = sampleScale(anim.scaleTracks[b.id], t, b.restScaleX, b.restScaleY, easing);
+    const len = sampleScalar(anim.lenTracks?.[b.id], t, b.restLength ?? b.length, easing, false);
+    const z = Math.round(sampleScalar(anim.zTracks?.[b.id], t, b.restZ ?? b.z, easing, false));
     pose[b.id] = {
       rot: sampleScalar(anim.tracks[b.id], t, b.restRot, easing, true),
       x: pos.x,
       y: pos.y,
       scaleX: sc.sx,
       scaleY: sc.sy,
+      length: len,
+      z,
     };
   }
   return pose;

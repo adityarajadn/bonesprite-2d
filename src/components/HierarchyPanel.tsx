@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { getOrderedBones, isDescendant } from '../engine/hierarchy';
+import { drawSliceThumbnail } from '../engine/renderer';
 import { runtimeRefs } from '../engine/runtimeRefs';
 import { useEditorStore } from '../store/useEditorStore';
 import type { SpriteSlice } from '../types/editor';
@@ -11,17 +12,7 @@ function AssetThumb({ slice, sheetCanvas, sheetVersion }: { slice: SpriteSlice; 
     const c = ref.current;
     if (!c) return;
     const ctx = c.getContext('2d')!;
-    ctx.clearRect(0, 0, c.width, c.height);
-    const fit = Math.min(58 / Math.max(1, slice.w), 40 / Math.max(1, slice.h));
-    const dw = slice.w * fit;
-    const dh = slice.h * fit;
-    const ox = (64 - dw) / 2;
-    const oy = (46 - dh) / 2;
-    ctx.drawImage(sheetCanvas, slice.x, slice.y, slice.w, slice.h, ox, oy, dw, dh);
-    ctx.beginPath();
-    ctx.arc(ox + dw * slice.pivotX, oy + dh * slice.pivotY, 3, 0, Math.PI * 2);
-    ctx.fillStyle = '#f59e0b';
-    ctx.fill();
+    drawSliceThumbnail(ctx, c.width, c.height, sheetCanvas, slice);
   }, [slice, sheetCanvas, sheetVersion]);
   return <canvas ref={ref} width={64} height={46} className="checker-bg" />;
 }
@@ -88,7 +79,7 @@ export function HierarchyPanel() {
           </div>
 
           <div className="hierarchy-list thin-scroll">
-            {ordered.map(({ bone: b, depth }, idx) => {
+            {ordered.map(({ bone: b, depth }) => {
               const isPrimary = b.id === selectedBoneId;
               const isSel = selectedBoneIds.includes(b.id);
               const ds = dropState?.id === b.id ? dropState.zone : null;
@@ -152,10 +143,9 @@ export function HierarchyPanel() {
                   <div className="hier-meta">
                     {b.z !== 0 && (
                       <span className="mono" style={{ color: 'var(--warning)' }}>
-                        {b.z > 0 ? `+${b.z}` : b.z}
+                        Z:{b.z > 0 ? `+${b.z}` : b.z}
                       </span>
                     )}
-                    <span className="mono" style={{ opacity: 0.65 }}>#{idx + 1}</span>
                     <button
                       type="button"
                       aria-label={b.visible ? 'Hide' : 'Show'}

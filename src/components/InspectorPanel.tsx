@@ -103,8 +103,15 @@ export function InspectorPanel() {
         recordBoneTrack('tracks', cur.id, s.time, { v: Math.round(val) });
       }
     } else if (prop === 'z') {
-      const nz = clamp(Math.round(val), -20, 40);
-      setBonesLive(s.bones.map((bn) => (bn.id === cur.id ? { ...bn, z: nz } : bn)));
+      const nz = clamp(Math.round(val), -999, 999);
+      setBonesLive(
+        s.bones.map((bn) =>
+          bn.id === cur.id ? (s.mode === 'rig' ? { ...bn, z: nz, restZ: nz } : { ...bn, z: nz }) : bn,
+        ),
+      );
+      if (commit && s.mode === 'animate' && s.recording) {
+        recordBoneTrack('zTracks', cur.id, s.time, { v: nz });
+      }
     } else if (prop === 'boneLen') {
       const ta = cur.tipAngle ?? Math.PI / 2;
       const oldLen = cur.length || 0;
@@ -124,6 +131,7 @@ export function InspectorPanel() {
       });
       setBonesLive(nextBones);
       if (commit && s.mode === 'animate' && s.recording) {
+        recordBoneTrack('lenTracks', cur.id, s.time, { v: newLen });
         for (const mc of movedChildren) {
           recordBoneTrack('posTracks', mc.id, s.time, { x: mc.x, y: mc.y }, true);
         }
@@ -174,62 +182,6 @@ export function InspectorPanel() {
     el.addEventListener('pointerup', onUp);
   };
 
-  const renderField = (f: FieldDef) => {
-    const numVal = typeof f.value === 'string' ? parseFloat(f.value) : f.value;
-    const isEditing = editing?.prop === f.prop;
-    const displayVal = b ? (isEditing ? editing.text : f.value) : '';
-    const showReset = !!b && Math.abs(numVal - f.defVal) >= 0.005;
-    return (
-      <div key={f.prop} className="num-field">
-        <span
-          className="scrub-lbl"
-          style={f.color ? { color: f.color } : { color: 'var(--muted-foreground)' }}
-          onPointerDown={(e) => startScrub(f.prop, numVal, e)}
-        >
-          {f.label}
-        </span>
-        <input
-          id={f.id}
-          type="number"
-          step={f.step}
-          min={f.min}
-          max={f.max}
-          disabled={!b}
-          value={displayVal}
-          onFocus={() => setEditing({ prop: f.prop, text: String(f.value) })}
-          onChange={(e) => {
-            const raw = e.target.value;
-            setEditing({ prop: f.prop, text: raw });
-            const parsed = parseFloat(raw);
-            if (!Number.isNaN(parsed)) applyProp(f.prop, parsed, false);
-          }}
-          onBlur={(e) => {
-            const parsed = parseFloat(e.target.value);
-            setEditing(null);
-            if (!Number.isNaN(parsed)) applyProp(f.prop, parsed, true);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-          }}
-        />
-        {showReset && (
-          <button
-            type="button"
-            className="rst-btn"
-            aria-label={`Reset ${f.label}`}
-            onClick={() => {
-              pushHistory();
-              applyProp(f.prop, f.defVal, true);
-              showToast(`${f.label} → ${f.defVal}`);
-            }}
-          >
-            ↺
-          </button>
-        )}
-      </div>
-    );
-  };
-
   const keyPos = () => {
     if (!b) return;
     pushHistory();
@@ -238,6 +190,101 @@ export function InspectorPanel() {
     } else {
       recordBoneTrack('posTracks', b.id, time, { x: Math.round(b.x), y: Math.round(b.y) });
     }
+  };
+
+  const keyRot = () => {
+    if (!b) return;
+    pushHistory();
+    recordBoneTrack('tracks', b.id, time, { v: Math.round(b.rot) });
+  };
+
+  const keyScale = () => {
+    if (!b) return;
+    pushHistory();
+    recordBoneTrack('scaleTracks', b.id, time, {
+      sx: Math.round(b.scaleX * 100) / 100,
+      sy: Math.round(b.scaleY * 100) / 100,
+    });
+  };
+
+  const keyLen = () => {
+    if (!b) return;
+    pushHistory();
+    recordBoneTrack('lenTracks', b.id, time, { v: Math.round(b.length || 0) });
+  };
+
+  const keyZ = () => {
+    if (!b) return;
+    pushHistory();
+    recordBoneTrack('zTracks', b.id, time, { v: Math.round(b.z || 0) });
+  };
+
+  const renderField = (f: FieldDef, onKey: () => void, keyTitle: string) => {
+    const numVal = typeof f.value === 'string' ? parseFloat(f.value) : f.value;
+    const isEditing = editing?.prop === f.prop;
+    const displayVal = b ? (isEditing ? editing.text : f.value) : '';
+    const showReset = !!b && Math.abs(numVal - f.defVal) >= 0.005;
+    return (
+      <div key={f.prop} className="insp-field-row">
+        <div className="num-field">
+          <span
+            className="scrub-lbl"
+            style={f.color ? { color: f.color } : { color: 'var(--muted-foreground)' }}
+            onPointerDown={(e) => startScrub(f.prop, numVal, e)}
+          >
+            {f.label}
+          </span>
+          <input
+            id={f.id}
+            type="number"
+            step={f.step}
+            min={f.min}
+            max={f.max}
+            disabled={!b}
+            value={displayVal}
+            onFocus={() => setEditing({ prop: f.prop, text: String(f.value) })}
+            onChange={(e) => {
+              const raw = e.target.value;
+              setEditing({ prop: f.prop, text: raw });
+              const parsed = parseFloat(raw);
+              if (!Number.isNaN(parsed)) applyProp(f.prop, parsed, false);
+            }}
+            onBlur={(e) => {
+              const parsed = parseFloat(e.target.value);
+              setEditing(null);
+              if (!Number.isNaN(parsed)) applyProp(f.prop, parsed, true);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+            }}
+          />
+          {showReset && (
+            <button
+              type="button"
+              className="rst-btn"
+              aria-label={`Reset ${f.label}`}
+              onClick={() => {
+                pushHistory();
+                applyProp(f.prop, f.defVal, true);
+                showToast(`${f.label} → ${f.defVal}`);
+              }}
+            >
+              ↺
+            </button>
+          )}
+        </div>
+        <button
+          type="button"
+          className="key-mini-btn key-field-btn"
+          disabled={!b}
+          aria-label={`Add keyframe ${keyTitle}`}
+          title={`Add keyframe ${keyTitle} @ ${time.toFixed(2)}s`}
+          onClick={onKey}
+        >
+          ◆+
+        </button>
+      </div>
+    );
   };
 
   return (
@@ -273,67 +320,34 @@ export function InspectorPanel() {
         </div>
 
         <div className="insp-section">
-          <div className="insp-label-row">
-            <span className="insp-label">Transform (px)</span>
-            <button type="button" className="key-mini-btn" disabled={!b} onClick={keyPos}>◆+</button>
-          </div>
-          <div className="grid-2">
-            {renderField({ prop: 'posX', id: 'posXNum', label: 'X', color: '#ef4444', step: 1, value: dx, defVal: 0 })}
-            {renderField({ prop: 'posY', id: 'posYNum', label: 'Y', color: '#22c55e', step: 1, value: dy, defVal: 0 })}
-          </div>
+          <span className="insp-label">Transform (px)</span>
+          {renderField({ prop: 'posX', id: 'posXNum', label: 'X', color: '#ef4444', step: 1, value: dx, defVal: 0 }, keyPos, 'Transform X')}
+          {renderField({ prop: 'posY', id: 'posYNum', label: 'Y', color: '#22c55e', step: 1, value: dy, defVal: 0 }, keyPos, 'Transform Y')}
         </div>
 
         <div className="insp-section">
-          <div className="insp-label-row">
-            <span className="insp-label">Rotation / Layer</span>
-            <button
-              type="button"
-              className="key-mini-btn"
-              disabled={!b}
-              onClick={() => {
-                if (!b) return;
-                pushHistory();
-                recordBoneTrack('tracks', b.id, time, { v: Math.round(b.rot) });
-              }}
-            >
-              ◆+
-            </button>
-          </div>
-          <div className="grid-2">
-            {renderField({ prop: 'rot', id: 'rotNum', label: '°', color: '#f59e0b', step: 1, value: b ? Math.round(b.rot) : 0, defVal: 0 })}
-            {renderField({ prop: 'z', id: 'zNum', label: 'Z', step: 1, value: b?.z ?? 0, defVal: 0 })}
-          </div>
+          <span className="insp-label">Rotation (°)</span>
+          {renderField({ prop: 'rot', id: 'rotNum', label: '°', color: '#f59e0b', step: 1, value: b ? Math.round(b.rot) : 0, defVal: 0 }, keyRot, 'Rotation')}
         </div>
 
         <div className="insp-section">
-          <div className="insp-label-row">
-            <span className="insp-label">Scale (×)</span>
-            <button
-              type="button"
-              className="key-mini-btn"
-              disabled={!b}
-              onClick={() => {
-                if (!b) return;
-                pushHistory();
-                recordBoneTrack('scaleTracks', b.id, time, {
-                  sx: Math.round(b.scaleX * 100) / 100,
-                  sy: Math.round(b.scaleY * 100) / 100,
-                });
-              }}
-            >
-              ◆+
-            </button>
-          </div>
-          <div className="grid-3">
-            {renderField({ prop: 'scaleX', id: 'scaleXNum', label: 'X', color: '#ef4444', step: 0.05, value: b ? b.scaleX.toFixed(2) : '1.00', defVal: 1 })}
-            {renderField({ prop: 'scaleY', id: 'scaleYNum', label: 'Y', color: '#22c55e', step: 0.05, value: b ? b.scaleY.toFixed(2) : '1.00', defVal: 1 })}
-            {renderField({ prop: 'scaleZ', id: 'scaleZNum', label: 'Z', color: '#3b82f6', step: 0.05, value: sz.toFixed(2), defVal: 1 })}
-          </div>
+          <span className="insp-label">Scale (×)</span>
+          {renderField({ prop: 'scaleX', id: 'scaleXNum', label: 'X', color: '#ef4444', step: 0.05, value: b ? b.scaleX.toFixed(2) : '1.00', defVal: 1 }, keyScale, 'Scale X')}
+          {renderField({ prop: 'scaleY', id: 'scaleYNum', label: 'Y', color: '#22c55e', step: 0.05, value: b ? b.scaleY.toFixed(2) : '1.00', defVal: 1 }, keyScale, 'Scale Y')}
+          {renderField({ prop: 'scaleZ', id: 'scaleZNum', label: 'Z', color: '#3b82f6', step: 0.05, value: sz.toFixed(2), defVal: 1 }, keyScale, 'Scale Z')}
         </div>
 
         <div className="insp-section">
           <span className="insp-label">Bone Length (px)</span>
-          {renderField({ prop: 'boneLen', id: 'boneLenNum', label: 'L', color: '#06b6d4', step: 1, value: curLen, defVal: defLen, min: 0, max: 220 })}
+          {renderField({ prop: 'boneLen', id: 'boneLenNum', label: 'L', color: '#06b6d4', step: 1, value: curLen, defVal: defLen, min: 0, max: 220 }, keyLen, 'Bone Length')}
+        </div>
+
+        <div className="insp-section">
+          <div className="insp-label-row">
+            <span className="insp-label">Sprite Order (Layer)</span>
+            <span style={{ fontSize: 10, color: 'var(--muted-foreground)' }}>Tinggi = di atas</span>
+          </div>
+          {renderField({ prop: 'z', id: 'zNum', label: 'Z', step: 1, value: b?.z ?? 0, defVal: 0, min: -999, max: 999 }, keyZ, 'Sprite Order')}
         </div>
       </div>
     </aside>

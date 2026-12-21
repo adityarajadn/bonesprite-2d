@@ -44,6 +44,8 @@ export const DEFAULT_ANIMATIONS: Record<string, AnimationClip> = {
     },
     posTracks: {},
     scaleTracks: {},
+    lenTracks: {},
+    zTracks: {},
   },
   walk: {
     name: 'Walk',
@@ -60,6 +62,8 @@ export const DEFAULT_ANIMATIONS: Record<string, AnimationClip> = {
     },
     posTracks: {},
     scaleTracks: {},
+    lenTracks: {},
+    zTracks: {},
   },
   idle: {
     name: 'Idle',
@@ -73,6 +77,8 @@ export const DEFAULT_ANIMATIONS: Record<string, AnimationClip> = {
     },
     posTracks: {},
     scaleTracks: {},
+    lenTracks: {},
+    zTracks: {},
   },
 };
 

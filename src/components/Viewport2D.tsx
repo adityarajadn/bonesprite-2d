@@ -8,7 +8,7 @@ import {
   isDescendant,
   solveParentIKDeg,
 } from '../engine/hierarchy';
-import { clamp, computePoseForTime, getPlayEnd } from '../engine/math';
+import { clamp, computePoseForTime, getPlayEnd, normalizeDeg, snapAngle, snapOrthogonal } from '../engine/math';
 import {
   drawCharacter,
   drawTag,
@@ -82,6 +82,8 @@ export function Viewport2D() {
   const marqueeRef = useRef<{ x0: number; y0: number; x1: number; y1: number; additive: boolean } | null>(null);
   const cursorRef = useRef<{ x: number; y: number } | null>(null);
   const hoverHandleRef = useRef<string | null>(null);
+  const shiftHeldRef = useRef(false);
+  const snapGuideRef = useRef<{ x0: number; y0: number; x1: number; y1: number; label: string; tagX: number; tagY: number } | null>(null);
 
   const showBones = useEditorStore((s) => s.showBones);
   const showGizmo = useEditorStore((s) => s.showGizmo);
@@ -207,14 +209,44 @@ export function Viewport2D() {
 
     if (s.activeTool === 'addbone' && s.chainParentId && world[s.chainParentId] && cursorRef.current) {
       const pt = world[s.chainParentId];
+      const raw = cursorRef.current;
+      const snap = shiftHeldRef.current ? snapOrthogonal(pt.x, pt.y, raw.x, raw.y) : null;
+      const tx = snap ? snap.x : raw.x;
+      const ty = snap ? snap.y : raw.y;
       ctx.save();
       ctx.beginPath();
       ctx.setLineDash([5, 4]);
       ctx.moveTo(pt.x, pt.y);
-      ctx.lineTo(cursorRef.current.x, cursorRef.current.y);
-      ctx.strokeStyle = '#22c55e';
+      ctx.lineTo(tx, ty);
+      ctx.strokeStyle = snap ? '#06b6d4' : '#22c55e';
       ctx.lineWidth = 2.4;
       ctx.stroke();
+      ctx.setLineDash([]);
+      if (snap) {
+        ctx.beginPath();
+        ctx.arc(tx, ty, 4, 0, Math.PI * 2);
+        ctx.fillStyle = '#06b6d4';
+        ctx.fill();
+        const deg = Math.round((Math.atan2(ty - pt.y, tx - pt.x) * 180) / Math.PI);
+        drawTag(ctx, `${snap.axis} ${deg}°`, tx, ty - 18, '#0891b2');
+      }
+      ctx.restore();
+    }
+
+    if (snapGuideRef.current) {
+      const sg = snapGuideRef.current;
+      ctx.save();
+      if (sg.x0 !== sg.x1 || sg.y0 !== sg.y1) {
+        ctx.beginPath();
+        ctx.setLineDash([4, 3]);
+        ctx.moveTo(sg.x0, sg.y0);
+        ctx.lineTo(sg.x1, sg.y1);
+        ctx.strokeStyle = '#06b6d4';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      drawTag(ctx, sg.label, sg.tagX, sg.tagY, '#0891b2');
       ctx.restore();
     }
 
@@ -256,17 +288,195 @@ export function Viewport2D() {
     }
   };
 
+  const applyActiveDrag = (d: ActiveDrag, px: number, py: number, useShift: boolean) => {
+    const s = useEditorStore.getState();
+    if (d.handle === 'boneLen') {
+      snapGuideRef.current = null;
+      let tipAngle = d.ta;
+      let rawLen: number;
+      if (useShift) {
+        tipAngle = Math.atan2(py - d.originY, px - d.originX) - d.worldAngle;
+        rawLen = Math.hypot(px - d.originX, py - d.originY) / Math.max(0.05, d.axisScale);
+      } else {
+        const dirX = Math.cos(d.worldAngle + d.ta);
+        const dirY = Math.sin(d.worldAngle + d.ta);
+        rawLen = ((px - d.originX) * dirX + (py - d.originY) * dirY) / Math.max(0.05, d.axisScale);
+      }
+      const newLen = clamp(Math.round(rawLen), 10, 220);
+      const tcSet = new Set(d.tipChildren);
+      const nextBones: Bone[] = s.bones.map((bn) => {
+        if (bn.id === d.boneId) return { ...bn, length: newLen, tipAngle };
+        if (tcSet.has(bn.id)) {
+          const nx = Math.round(Math.cos(tipAngle) * newLen);
+          const ny = Math.round(Math.sin(tipAngle) * newLen);
+          return s.mode === 'rig' ? { ...bn, x: nx, y: ny, restX: nx, restY: ny } : { ...bn, x: nx, y: ny };
+        }
+        return bn;
+      });
+      s.setBonesLive(nextBones);
+      return;
+    }
+
+    const dx = px - d.startPX;
+    const dy = py - d.startPY;
+    const itemMap = new Map(d.items.map((it) => [it.boneId, it]));
+
+    if (d.handle === 'tx' || d.handle === 'ty' || d.handle === 'txy') {
+      let sdx = d.handle === 'ty' ? 0 : dx;
+      let sdy = d.handle === 'tx' ? 0 : dy;
+      if (d.handle === 'txy' && useShift) {
+        const snap = snapOrthogonal(0, 0, dx, dy);
+        sdx = snap.x;
+        sdy = snap.y;
+        snapGuideRef.current = {
+          x0: d.startWorldX,
+          y0: d.startWorldY,
+          x1: d.startWorldX + sdx,
+          y1: d.startWorldY + sdy,
+          label: snap.axis,
+          tagX: d.startWorldX + sdx,
+          tagY: d.startWorldY + sdy - 18,
+        };
+      } else {
+        snapGuideRef.current = null;
+      }
+      if (d.ikMode) {
+        d.targetX = d.startWorldX + sdx;
+        d.targetY = d.startWorldY + sdy;
+        const child = buildBoneMap(s.bones)[d.boneId];
+        if (child?.parent) {
+          const deg = solveParentIKDeg(
+            child,
+            d.targetX,
+            d.targetY,
+            d.parentX,
+            d.parentY,
+            d.parentBaseAngle,
+            d.parentSX,
+            d.parentSY,
+          );
+          if (deg !== null) {
+            const pid = child.parent;
+            s.setBonesLive(
+              s.bones.map((bn) =>
+                bn.id === pid ? (s.mode === 'rig' ? { ...bn, rot: deg, restRot: deg } : { ...bn, rot: deg }) : bn,
+              ),
+            );
+          }
+        }
+      } else {
+        s.setBonesLive(
+          s.bones.map((bn) => {
+            const it = itemMap.get(bn.id);
+            if (!it) return bn;
+            const cos = Math.cos(-it.parentAngle);
+            const sin = Math.sin(-it.parentAngle);
+            const nx = Math.round(it.startX + (sdx * cos - sdy * sin) / it.parentSX);
+            const ny = Math.round(it.startY + (sdx * sin + sdy * cos) / it.parentSY);
+            return s.mode === 'rig' ? { ...bn, x: nx, y: ny, restX: nx, restY: ny } : { ...bn, x: nx, y: ny };
+          }),
+        );
+      }
+    } else if (d.handle === 'sx') {
+      snapGuideRef.current = null;
+      const delta = (dx * d.ux.x + dy * d.ux.y) / 65;
+      s.setBonesLive(
+        s.bones.map((bn) => {
+          const it = itemMap.get(bn.id);
+          if (!it) return bn;
+          const sx = clamp(it.startSX + delta, 0.2, 3);
+          return s.mode === 'rig' ? { ...bn, scaleX: sx, restScaleX: sx } : { ...bn, scaleX: sx };
+        }),
+      );
+    } else if (d.handle === 'sy') {
+      snapGuideRef.current = null;
+      const delta = (dx * d.uy.x + dy * d.uy.y) / 65;
+      s.setBonesLive(
+        s.bones.map((bn) => {
+          const it = itemMap.get(bn.id);
+          if (!it) return bn;
+          const sy = clamp(it.startSY + delta, 0.2, 3);
+          return s.mode === 'rig' ? { ...bn, scaleY: sy, restScaleY: sy } : { ...bn, scaleY: sy };
+        }),
+      );
+    } else if (d.handle === 'sz') {
+      snapGuideRef.current = null;
+      const rat = clamp(1 + (dx * d.uz.x + dy * d.uz.y) / 75, 0.2, 3);
+      s.setBonesLive(
+        s.bones.map((bn) => {
+          const it = itemMap.get(bn.id);
+          if (!it) return bn;
+          const sx = clamp(it.startSX * rat, 0.2, 3);
+          const sy = clamp(it.startSY * rat, 0.2, 3);
+          return s.mode === 'rig' ? { ...bn, scaleX: sx, scaleY: sy, restScaleX: sx, restScaleY: sy } : { ...bn, scaleX: sx, scaleY: sy };
+        }),
+      );
+    } else if (d.handle === 'rot') {
+      const ca = Math.atan2(py - d.oy, px - d.ox);
+      let step = ca - d.prevPtrAngle;
+      if (step > Math.PI) step -= Math.PI * 2;
+      if (step < -Math.PI) step += Math.PI * 2;
+      d.prevPtrAngle = ca;
+      d.accumDeg += (step * 180) / Math.PI;
+      let snapLabel = '';
+      s.setBonesLive(
+        s.bones.map((bn) => {
+          const it = itemMap.get(bn.id);
+          if (!it) return bn;
+          const nr = normalizeDeg(it.startRot + d.accumDeg);
+          const rot = useShift ? snapAngle(nr, 90) : Math.round(nr);
+          if (useShift && bn.id === d.boneId) snapLabel = `SNAP ${rot}°`;
+          return s.mode === 'rig' ? { ...bn, rot, restRot: rot } : { ...bn, rot };
+        }),
+      );
+      if (useShift) {
+        snapGuideRef.current = {
+          x0: d.ox,
+          y0: d.oy,
+          x1: d.ox,
+          y1: d.oy,
+          label: snapLabel || `SNAP ${snapAngle(d.accumDeg, 90)}°`,
+          tagX: d.ox,
+          tagY: d.oy - 76,
+        };
+      } else {
+        snapGuideRef.current = null;
+      }
+    }
+  };
+
   useEffect(() => {
     const unsub = useEditorStore.subscribe(() => drawNow());
     drawNow();
     const onResize = () => drawNow();
+    const onKeyChange = (e: KeyboardEvent) => {
+      if (shiftHeldRef.current === e.shiftKey) return;
+      shiftHeldRef.current = e.shiftKey;
+      if (dragRef.current && cursorRef.current) {
+        applyActiveDrag(dragRef.current, cursorRef.current.x, cursorRef.current.y, e.shiftKey);
+      }
+      drawNow();
+    };
+    const onBlur = () => {
+      if (shiftHeldRef.current || snapGuideRef.current) {
+        shiftHeldRef.current = false;
+        snapGuideRef.current = null;
+        drawNow();
+      }
+    };
     const mq = window.matchMedia('(prefers-color-scheme: light)');
     mq.addEventListener('change', onResize);
     window.addEventListener('resize', onResize);
+    window.addEventListener('keydown', onKeyChange);
+    window.addEventListener('keyup', onKeyChange);
+    window.addEventListener('blur', onBlur);
     return () => {
       unsub();
       mq.removeEventListener('change', onResize);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('keydown', onKeyChange);
+      window.removeEventListener('keyup', onKeyChange);
+      window.removeEventListener('blur', onBlur);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -284,6 +494,7 @@ export function Viewport2D() {
   }, []);
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    shiftHeldRef.current = e.shiftKey;
     const s = useEditorStore.getState();
     s.closeMenus();
     s.setLastFocusPane('viewport');
@@ -320,8 +531,10 @@ export function Viewport2D() {
         s.addBoneAtWorld(lx, ly, null);
       } else {
         const pw = world[s.chainParentId];
-        const dx = px - pw.x;
-        const dy = py - pw.y;
+        const useShift = e.shiftKey || shiftHeldRef.current;
+        const snapped = useShift ? snapOrthogonal(pw.x, pw.y, px, py) : { x: px, y: py };
+        const dx = snapped.x - pw.x;
+        const dy = snapped.y - pw.y;
         const cos = Math.cos(-pw.angle);
         const sin = Math.sin(-pw.angle);
         const lx = Math.round((dx * cos - dy * sin) / pw.sx);
@@ -492,6 +705,7 @@ export function Viewport2D() {
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    shiftHeldRef.current = e.shiftKey;
     const s = useEditorStore.getState();
     if (panRef.current) {
       const p = panRef.current;
@@ -545,126 +759,7 @@ export function Viewport2D() {
       return;
     }
 
-    if (d.handle === 'boneLen') {
-      let tipAngle = d.ta;
-      let rawLen: number;
-      if (e.shiftKey) {
-        tipAngle = Math.atan2(py - d.originY, px - d.originX) - d.worldAngle;
-        rawLen = Math.hypot(px - d.originX, py - d.originY) / Math.max(0.05, d.axisScale);
-      } else {
-        const dirX = Math.cos(d.worldAngle + d.ta);
-        const dirY = Math.sin(d.worldAngle + d.ta);
-        rawLen = ((px - d.originX) * dirX + (py - d.originY) * dirY) / Math.max(0.05, d.axisScale);
-      }
-      const newLen = clamp(Math.round(rawLen), 10, 220);
-      const tcSet = new Set(d.tipChildren);
-      const nextBones: Bone[] = s.bones.map((bn) => {
-        if (bn.id === d.boneId) return { ...bn, length: newLen, tipAngle };
-        if (tcSet.has(bn.id)) {
-          const nx = Math.round(Math.cos(tipAngle) * newLen);
-          const ny = Math.round(Math.sin(tipAngle) * newLen);
-          return s.mode === 'rig' ? { ...bn, x: nx, y: ny, restX: nx, restY: ny } : { ...bn, x: nx, y: ny };
-        }
-        return bn;
-      });
-      s.setBonesLive(nextBones);
-      return;
-    }
-
-    const dx = px - d.startPX;
-    const dy = py - d.startPY;
-    const itemMap = new Map(d.items.map((it) => [it.boneId, it]));
-
-    if (d.handle === 'tx' || d.handle === 'ty' || d.handle === 'txy') {
-      const sdx = d.handle === 'ty' ? 0 : dx;
-      const sdy = d.handle === 'tx' ? 0 : dy;
-      if (d.ikMode) {
-        d.targetX = d.startWorldX + sdx;
-        d.targetY = d.startWorldY + sdy;
-        const child = buildBoneMap(s.bones)[d.boneId];
-        if (child?.parent) {
-          const deg = solveParentIKDeg(
-            child,
-            d.targetX,
-            d.targetY,
-            d.parentX,
-            d.parentY,
-            d.parentBaseAngle,
-            d.parentSX,
-            d.parentSY,
-          );
-          if (deg !== null) {
-            const pid = child.parent;
-            s.setBonesLive(
-              s.bones.map((bn) =>
-                bn.id === pid ? (s.mode === 'rig' ? { ...bn, rot: deg, restRot: deg } : { ...bn, rot: deg }) : bn,
-              ),
-            );
-          }
-        }
-      } else {
-        s.setBonesLive(
-          s.bones.map((bn) => {
-            const it = itemMap.get(bn.id);
-            if (!it) return bn;
-            const cos = Math.cos(-it.parentAngle);
-            const sin = Math.sin(-it.parentAngle);
-            const nx = Math.round(it.startX + (sdx * cos - sdy * sin) / it.parentSX);
-            const ny = Math.round(it.startY + (sdx * sin + sdy * cos) / it.parentSY);
-            return s.mode === 'rig' ? { ...bn, x: nx, y: ny, restX: nx, restY: ny } : { ...bn, x: nx, y: ny };
-          }),
-        );
-      }
-    } else if (d.handle === 'sx') {
-      const delta = (dx * d.ux.x + dy * d.ux.y) / 65;
-      s.setBonesLive(
-        s.bones.map((bn) => {
-          const it = itemMap.get(bn.id);
-          if (!it) return bn;
-          const sx = clamp(it.startSX + delta, 0.2, 3);
-          return s.mode === 'rig' ? { ...bn, scaleX: sx, restScaleX: sx } : { ...bn, scaleX: sx };
-        }),
-      );
-    } else if (d.handle === 'sy') {
-      const delta = (dx * d.uy.x + dy * d.uy.y) / 65;
-      s.setBonesLive(
-        s.bones.map((bn) => {
-          const it = itemMap.get(bn.id);
-          if (!it) return bn;
-          const sy = clamp(it.startSY + delta, 0.2, 3);
-          return s.mode === 'rig' ? { ...bn, scaleY: sy, restScaleY: sy } : { ...bn, scaleY: sy };
-        }),
-      );
-    } else if (d.handle === 'sz') {
-      const rat = clamp(1 + (dx * d.uz.x + dy * d.uz.y) / 75, 0.2, 3);
-      s.setBonesLive(
-        s.bones.map((bn) => {
-          const it = itemMap.get(bn.id);
-          if (!it) return bn;
-          const sx = clamp(it.startSX * rat, 0.2, 3);
-          const sy = clamp(it.startSY * rat, 0.2, 3);
-          return s.mode === 'rig' ? { ...bn, scaleX: sx, scaleY: sy, restScaleX: sx, restScaleY: sy } : { ...bn, scaleX: sx, scaleY: sy };
-        }),
-      );
-    } else if (d.handle === 'rot') {
-      const ca = Math.atan2(py - d.oy, px - d.ox);
-      let step = ca - d.prevPtrAngle;
-      if (step > Math.PI) step -= Math.PI * 2;
-      if (step < -Math.PI) step += Math.PI * 2;
-      d.prevPtrAngle = ca;
-      d.accumDeg += (step * 180) / Math.PI;
-      s.setBonesLive(
-        s.bones.map((bn) => {
-          const it = itemMap.get(bn.id);
-          if (!it) return bn;
-          let nr = it.startRot + d.accumDeg;
-          while (nr > 180) nr -= 360;
-          while (nr < -180) nr += 360;
-          const rot = Math.round(nr);
-          return s.mode === 'rig' ? { ...bn, rot, restRot: rot } : { ...bn, rot };
-        }),
-      );
-    }
+    applyActiveDrag(d, px, py, e.shiftKey);
   };
 
   const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -729,6 +824,7 @@ export function Viewport2D() {
     const d = dragRef.current;
     if (!d) return;
     dragRef.current = null;
+    snapGuideRef.current = null;
     const afterSnap = s.captureSnap();
     if (JSON.stringify(afterSnap) !== JSON.stringify(d.preSnap)) {
       s.pushHistory(d.preSnap);
@@ -902,7 +998,8 @@ export function Viewport2D() {
         )}
       </div>
 
-      <div className="panel-footer" style={{ justifyContent: 'flex-end' }}>
+      <div className="panel-footer" style={{ justifyContent: 'space-between' }}>
+        <span>Hold Shift to snap straight (H/V · 90°)</span>
         <span className="mono">{time.toFixed(2)}s / {playEnd.toFixed(2)}s</span>
       </div>
     </section>

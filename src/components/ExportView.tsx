@@ -14,7 +14,6 @@ export function ExportView() {
 
   const [animId, setAnimId] = useState(currentAnimId);
   const [frames, setFrames] = useState(8);
-  const [pad, setPad] = useState(8);
   const [layout, setLayout] = useState<'grid' | 'strip'>('grid');
   const [meta, setMeta] = useState({ res: '—', summary: '—', json: '', csv: '' });
 
@@ -25,14 +24,14 @@ export function ExportView() {
     const c = canvasRef.current;
     const anim = animations[resolvedAnimId];
     if (!c || !anim) return;
-    const res = renderSpriteSheetToCanvas(c, bones, sheetCanvas, slices, resolvedAnimId, anim, frames, pad, layout, easing);
+    const res = renderSpriteSheetToCanvas(c, bones, sheetCanvas, slices, resolvedAnimId, anim, frames, layout, easing);
     setMeta({
       res: `${res.sw} × ${res.sh} px`,
       summary: `${res.cols}×${res.rows} · ${res.fw}×${res.fh}px · ${res.activeDur.toFixed(2)}s / ${anim.duration.toFixed(1)}s`,
       json: res.jsonPreview,
       csv: res.csvPreview,
     });
-  }, [animations, resolvedAnimId, bones, sheetCanvas, slices, frames, pad, layout, easing]);
+  }, [animations, resolvedAnimId, bones, sheetCanvas, slices, frames, layout, easing]);
 
   const downloadPng = () => {
     const c = canvasRef.current;
@@ -65,18 +64,13 @@ export function ExportView() {
             <input type="number" min={2} max={24} value={frames} onChange={(e) => setFrames(parseInt(e.target.value, 10) || 8)} className="text-input mono" />
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontWeight: 600 }}>Padding (px)</span>
-            <input type="number" min={0} max={24} value={pad} onChange={(e) => setPad(parseInt(e.target.value, 10) || 0)} className="text-input mono" />
+            <span style={{ fontWeight: 600 }}>Layout</span>
+            <select className="select-input" value={layout} onChange={(e) => setLayout(e.target.value as 'grid' | 'strip')}>
+              <option value="grid">Grid (4 kolom)</option>
+              <option value="strip">Horizontal Strip</option>
+            </select>
           </label>
         </div>
-
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span style={{ fontWeight: 600 }}>Layout</span>
-          <select className="select-input" value={layout} onChange={(e) => setLayout(e.target.value as 'grid' | 'strip')}>
-            <option value="grid">Grid (4 kolom)</option>
-            <option value="strip">Horizontal Strip</option>
-          </select>
-        </label>
 
         <div className="mono" style={{ padding: 8, borderRadius: 8, background: 'var(--content)', border: '1px solid var(--card-border)', color: 'var(--muted-foreground)' }}>
           {meta.summary}

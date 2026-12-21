@@ -1,6 +1,7 @@
 import type {
   AnimationClip,
   Bone,
+  BuiltinPartKey,
   EasingMode,
   PoseOverride,
   SpriteSlice,
@@ -13,7 +14,6 @@ import {
   computeWorldTransforms,
   getBoneTip,
   getGizmoGeom,
-  getOrderedBones,
   getSelectionAnchor,
   isDescendant,
 } from './hierarchy';
@@ -102,6 +102,54 @@ export function hitTestBone(
   return best;
 }
 
+export function drawSliceThumbnail(
+  ctx: CanvasRenderingContext2D,
+  tw: number,
+  th: number,
+  sheetCanvas: HTMLCanvasElement,
+  slice: SpriteSlice,
+): void {
+  ctx.clearRect(0, 0, tw, th);
+  const rad = ((slice.rotation || 0) * Math.PI) / 180;
+  const sx = slice.scaleX ?? 1;
+  const sy = slice.scaleY ?? 1;
+  const sw = Math.max(1, slice.w) * Math.abs(sx);
+  const sh = Math.max(1, slice.h) * Math.abs(sy);
+  const absCos = Math.abs(Math.cos(rad));
+  const absSin = Math.abs(Math.sin(rad));
+  const bbW = Math.max(1, sw * absCos + sh * absSin);
+  const bbH = Math.max(1, sw * absSin + sh * absCos);
+  const fit = Math.min((tw - 6) / bbW, (th - 6) / bbH);
+  const lx = (0.5 - slice.pivotX) * slice.w * sx;
+  const ly = (0.5 - slice.pivotY) * slice.h * sy;
+  const rcx = lx * Math.cos(rad) - ly * Math.sin(rad);
+  const rcy = lx * Math.sin(rad) + ly * Math.cos(rad);
+  const px = tw / 2 - rcx * fit;
+  const py = th / 2 - rcy * fit;
+
+  ctx.save();
+  ctx.translate(px, py);
+  ctx.rotate(rad);
+  ctx.scale(sx * fit, sy * fit);
+  ctx.drawImage(
+    sheetCanvas,
+    slice.x,
+    slice.y,
+    slice.w,
+    slice.h,
+    -slice.w * slice.pivotX,
+    -slice.h * slice.pivotY,
+    slice.w,
+    slice.h,
+  );
+  ctx.restore();
+
+  ctx.beginPath();
+  ctx.arc(px, py, 3, 0, Math.PI * 2);
+  ctx.fillStyle = '#f59e0b';
+  ctx.fill();
+}
+
 export function drawTag(ctx: CanvasRenderingContext2D, txt: string, x: number, y: number, bg: string): void {
   ctx.save();
   ctx.font = 'bold 11px "JetBrains Mono", ui-monospace, monospace';
@@ -177,17 +225,11 @@ export function drawCharacter(
   const primaryColor = getThemeColor('--primary', '#3b82f6');
   const boneLineColor = getThemeColor('--foreground', '#f1f5f9');
 
-  // Layer order: top row in Rig Hierarchy = drawn LAST (frontmost). Fine Z-Offset nudges explicitly.
-  const orderedList = getOrderedBones(bones);
-  const nOrd = orderedList.length;
-  const rankMap: Record<string, number> = {};
-  orderedList.forEach((it, idx) => {
-    rankMap[it.bone.id] = nOrd - 1 - idx;
-  });
-
-  const sorted = [...bones].sort(
-    (a, b) => ((a.z || 0) * 1000 + (rankMap[a.id] ?? 0)) - ((b.z || 0) * 1000 + (rankMap[b.id] ?? 0)),
-  );
+  // Layer order: driven purely by Sprite Order (z) — higher value renders on top.
+  const sorted = bones
+    .map((bone, idx) => ({ bone, idx, z: Math.round(poseOverride?.[bone.id]?.z ?? bone.z ?? 0) }))
+    .sort((a, b) => a.z - b.z || a.idx - b.idx)
+    .map((entry) => entry.bone);
 
   for (const b of sorted) {
     if (!b.visible || !world[b.id]) continue;
@@ -199,6 +241,8 @@ export function drawCharacter(
     if (b.spriteId && sMap[b.spriteId]) {
       const s = sMap[b.spriteId];
       if (isGhost) ctx.globalAlpha = 0.25;
+      if (s.rotation) ctx.rotate((s.rotation * Math.PI) / 180);
+      if (s.scaleX !== 1 || s.scaleY !== 1) ctx.scale(s.scaleX, s.scaleY);
       ctx.drawImage(sheetCanvas, s.x, s.y, s.w, s.h, -s.w * s.pivotX, -s.h * s.pivotY, s.w, s.h);
     } else if (b.builtinPart) {
       drawBuiltinPart(ctx, b.builtinPart, isGhost, primaryColor);
@@ -410,6 +454,99 @@ export interface SpriteSheetResult {
   csvPreview: string;
 }
 
+const BUILTIN_PART_BOUNDS: Record<BuiltinPartKey, [number, number, number, number]> = {
+  pelvis: [-21, -11, 21, 13],
+  torso: [-25, -55, 25, 3],
+  head: [-22, -63, 22, 7],
+  upper_arm_l: [-10, -7, 10, 39],
+  upper_arm_r: [-10, -7, 10, 39],
+  forearm_l: [-9, -6, 9, 43],
+  forearm_r: [-9, -6, 9, 43],
+  thigh_l: [-11, -7, 11, 45],
+  thigh_r: [-11, -7, 11, 45],
+  shin_l: [-10, -6, 18, 50],
+  shin_r: [-10, -6, 18, 50],
+};
+
+function computeCharacterBounds(
+  bones: Bone[],
+  slices: SpriteSlice[],
+  poseOverride: Record<string, PoseOverride>,
+): { minX: number; minY: number; maxX: number; maxY: number } {
+  const world = computeWorldTransforms(bones, 0, 0, 1.0, poseOverride);
+  const sMap: Record<string, SpriteSlice> = {};
+  for (const s of slices) sMap[s.id] = s;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  const includeRect = (
+    t: WorldTransform,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    extraRotRad = 0,
+    extraSX = 1,
+    extraSY = 1,
+  ) => {
+    const cosB = Math.cos(t.angle);
+    const sinB = Math.sin(t.angle);
+    const cosS = Math.cos(extraRotRad);
+    const sinS = Math.sin(extraRotRad);
+    const corners: Array<[number, number]> = [
+      [x0, y0],
+      [x1, y0],
+      [x1, y1],
+      [x0, y1],
+    ];
+    for (const [cx, cy] of corners) {
+      const lx = cx * extraSX;
+      const ly = cy * extraSY;
+      const rx = lx * cosS - ly * sinS;
+      const ry = lx * sinS + ly * cosS;
+      const bx = rx * t.sx;
+      const by = ry * t.sy;
+      const wx = t.x + bx * cosB - by * sinB;
+      const wy = t.y + bx * sinB + by * cosB;
+      if (wx < minX) minX = wx;
+      if (wy < minY) minY = wy;
+      if (wx > maxX) maxX = wx;
+      if (wy > maxY) maxY = wy;
+    }
+  };
+
+  for (const b of bones) {
+    if (!b.visible) continue;
+    const t = world[b.id];
+    if (!t) continue;
+    if (b.spriteId && sMap[b.spriteId]) {
+      const s = sMap[b.spriteId];
+      const x0 = -s.w * s.pivotX;
+      const y0 = -s.h * s.pivotY;
+      includeRect(
+        t,
+        x0,
+        y0,
+        x0 + s.w,
+        y0 + s.h,
+        ((s.rotation || 0) * Math.PI) / 180,
+        s.scaleX ?? 1,
+        s.scaleY ?? 1,
+      );
+    } else if (b.builtinPart) {
+      const [x0, y0, x1, y1] = BUILTIN_PART_BOUNDS[b.builtinPart];
+      includeRect(t, x0, y0, x1, y1);
+    }
+  }
+
+  if (!Number.isFinite(minX)) {
+    return { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  }
+  return { minX, minY, maxX, maxY };
+}
+
 export function renderSpriteSheetToCanvas(
   canvas: HTMLCanvasElement,
   bones: Bone[],
@@ -418,19 +555,42 @@ export function renderSpriteSheetToCanvas(
   animId: string,
   anim: AnimationClip,
   framesInput: number,
-  padInput: number,
   layout: 'grid' | 'strip',
   easing: EasingMode,
 ): SpriteSheetResult {
   const activeDur = getPlayEnd(anim);
   const frames = clamp(framesInput || 8, 2, 24);
-  const pad = clamp(padInput || 0, 0, 24);
-  const fw = 148;
-  const fh = 186;
+  const poses: Array<{ t: number; pose: Record<string, PoseOverride> }> = [];
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  for (let i = 0; i < frames; i++) {
+    const t = (activeDur * i) / frames;
+    const pose = computePoseForTime(bones, anim, t, easing);
+    poses.push({ t, pose });
+    const bb = computeCharacterBounds(bones, slices, pose);
+    if (bb.minX < minX) minX = bb.minX;
+    if (bb.minY < minY) minY = bb.minY;
+    if (bb.maxX > maxX) maxX = bb.maxX;
+    if (bb.maxY > maxY) maxY = bb.maxY;
+  }
+
+  const rawW = Math.max(1, maxX - minX);
+  const rawH = Math.max(1, maxY - minY);
+  const maxCell = 512;
+  const safety = 4; // 2px safety margin inside each cell so edge strokes aren't clipped
+  const fitScale = Math.min(1, (maxCell - safety) / rawW, (maxCell - safety) / rawH);
+  const fw = Math.max(16, Math.ceil(rawW * fitScale + safety));
+  const fh = Math.max(16, Math.ceil(rawH * fitScale + safety));
+  const centerX = (minX + maxX) / 2;
+  const centerY = (minY + maxY) / 2;
+
   const cols = layout === 'strip' ? frames : Math.min(4, frames);
   const rows = Math.ceil(frames / cols);
-  const sw = cols * fw + (cols + 1) * pad;
-  const sh = rows * fh + (rows + 1) * pad;
+  const sw = cols * fw;
+  const sh = rows * fh;
 
   canvas.width = sw;
   canvas.height = sh;
@@ -439,10 +599,10 @@ export function renderSpriteSheetToCanvas(
 
   const metaFrames: Array<{ name: string; x: number; y: number; w: number; h: number; t: number }> = [];
   for (let i = 0; i < frames; i++) {
-    const ox = pad + (i % cols) * (fw + pad);
-    const oy = pad + Math.floor(i / cols) * (fh + pad);
-    const t = (activeDur * i) / frames;
-    ctx.strokeStyle = 'rgba(100,116,139,0.45)';
+    const ox = (i % cols) * fw;
+    const oy = Math.floor(i / cols) * fh;
+    const { t, pose } = poses[i];
+    ctx.strokeStyle = 'rgba(100,116,139,0.35)';
     ctx.setLineDash([4, 3]);
     ctx.strokeRect(ox, oy, fw, fh);
     ctx.setLineDash([]);
@@ -450,10 +610,10 @@ export function renderSpriteSheetToCanvas(
     ctx.beginPath();
     ctx.rect(ox, oy, fw, fh);
     ctx.clip();
-    drawCharacter(ctx, bones, ox + fw / 2, oy + fh * 0.59, 0.72, {
+    drawCharacter(ctx, bones, ox + fw / 2 - centerX * fitScale, oy + fh / 2 - centerY * fitScale, fitScale, {
       sheetCanvas,
       slices,
-      poseOverride: computePoseForTime(bones, anim, t, easing),
+      poseOverride: pose,
       showBones: false,
       drawGizmoFlag: false,
     });

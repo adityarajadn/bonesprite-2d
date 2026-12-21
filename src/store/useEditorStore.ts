@@ -14,22 +14,23 @@ import {
   getSubtreeBones,
   isDescendant,
 } from '../engine/hierarchy';
-import { clamp, computePoseForTime, getPlayEnd } from '../engine/math';
-import type {
-  AnimationClip,
-  Bone,
-  BoneContextMenuState,
-  ClipboardKeyEntry,
-  EasingMode,
-  EditorMode,
-  FocusPane,
-  HistorySnapshot,
-  KeyContextMenuState,
-  LeftTab,
-  MetaTab,
-  SpriteSlice,
-  TrackKey,
-  ViewportTool,
+import { clamp, computePoseForTime, getPlayEnd, normalizeDeg } from '../engine/math';
+import {
+  ALL_TRACK_KEYS,
+  type AnimationClip,
+  type Bone,
+  type BoneContextMenuState,
+  type ClipboardKeyEntry,
+  type EasingMode,
+  type EditorMode,
+  type FocusPane,
+  type HistorySnapshot,
+  type KeyContextMenuState,
+  type LeftTab,
+  type MetaTab,
+  type SpriteSlice,
+  type TrackKey,
+  type ViewportTool,
 } from '../types/editor';
 
 function loadInitialAnimations(): Record<string, AnimationClip> {
@@ -48,6 +49,8 @@ function loadInitialAnimations(): Record<string, AnimationClip> {
             tracks: data.tracks || {},
             posTracks: data.posTracks || {},
             scaleTracks: data.scaleTracks || {},
+            lenTracks: data.lenTracks || {},
+            zTracks: data.zTracks || {},
           };
         }
       });
@@ -85,8 +88,30 @@ export function applyPoseToBones(
   return bones.map((b) => {
     const p = pose[b.id];
     if (!p) return b;
-    return { ...b, rot: p.rot, x: p.x, y: p.y, scaleX: p.scaleX, scaleY: p.scaleY };
+    return {
+      ...b,
+      rot: p.rot,
+      x: p.x,
+      y: p.y,
+      scaleX: p.scaleX,
+      scaleY: p.scaleY,
+      length: p.length,
+      z: p.z,
+    };
   });
+}
+
+function getDefaultPayloadForTrack(b: Bone, track: TrackKey): Record<string, number> {
+  if (track === 'tracks') return { v: Math.round(b.restRot) };
+  if (track === 'posTracks') return { x: Math.round(b.restX), y: Math.round(b.restY) };
+  if (track === 'scaleTracks') {
+    return {
+      sx: Math.round(b.restScaleX * 100) / 100,
+      sy: Math.round(b.restScaleY * 100) / 100,
+    };
+  }
+  if (track === 'lenTracks') return { v: Math.round(b.restLength ?? b.length) };
+  return { v: Math.round(b.restZ ?? 0) };
 }
 
 function upsertKeyInAnim(
@@ -95,20 +120,30 @@ function upsertKeyInAnim(
   bid: string,
   time: number,
   payload: Record<string, number>,
-): AnimationClip {
+  defaultAtZero?: Record<string, number>,
+): { anim: AnimationClip; addedZero: boolean } {
   const rt = Math.round(time * 20) / 20;
-  const prevList = anim[track][bid] || [];
+  const trackMap = anim[track] || {};
+  const prevList = trackMap[bid] || [];
   const nextList = prevList.map((k) => ({ ...k }));
+  let addedZero = false;
+  if (rt >= 0.03 && defaultAtZero && !nextList.some((k) => Math.abs(k.t) < 0.03)) {
+    nextList.push({ t: 0, ...defaultAtZero } as never);
+    addedZero = true;
+  }
   const exIdx = nextList.findIndex((k) => Math.abs(k.t - rt) < 0.03);
   if (exIdx >= 0) {
     nextList[exIdx] = { ...nextList[exIdx], ...payload } as never;
   } else {
     nextList.push({ t: rt, ...payload } as never);
-    nextList.sort((a, b) => a.t - b.t);
   }
+  nextList.sort((a, b) => a.t - b.t);
   return {
-    ...anim,
-    [track]: { ...anim[track], [bid]: nextList },
+    anim: {
+      ...anim,
+      [track]: { ...trackMap, [bid]: nextList },
+    },
+    addedZero,
   };
 }
 
@@ -202,6 +237,11 @@ export interface EditorState {
   selectSlice: (id: string | null) => void;
   renameSlice: (id: string, name: string) => void;
   setSlicePivot: (id: string, pivotX: number, pivotY: number) => void;
+  setSliceTransform: (
+    id: string,
+    patch: Partial<Pick<SpriteSlice, 'offsetX' | 'offsetY' | 'rotation' | 'scaleX' | 'scaleY'>>,
+  ) => void;
+  resetSliceTransform: (id: string) => void;
   deleteSelectedSlice: () => void;
   attachSliceToSelectedBone: (sliceId: string) => void;
 
@@ -326,6 +366,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         y: b.restY,
         scaleX: b.restScaleX,
         scaleY: b.restScaleY,
+        length: b.restLength ?? b.length,
+        z: b.restZ ?? b.z,
       }));
     } else if (mode === 'animate') {
       if (activeTool === 'addbone' || activeTool === 'parent') activeTool = 'transform';
@@ -490,6 +532,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       h: Math.round(h),
       pivotX: 0.5,
       pivotY: 0.5,
+      offsetX: 0,
+      offsetY: 0,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
     };
     set({
       slices: [...s.slices, ns],
@@ -511,8 +558,51 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   setSlicePivot: (id, pivotX, pivotY) => {
     set((s) => ({
+      slices: s.slices.map((sl) => {
+        if (sl.id !== id) return sl;
+        const npX = clamp(pivotX, 0, 1);
+        const npY = clamp(pivotY, 0, 1);
+        const dpX = (npX - sl.pivotX) * sl.w;
+        const dpY = (npY - sl.pivotY) * sl.h;
+        if (sl.rotation === 0 && sl.scaleX === 1 && sl.scaleY === 1) {
+          return { ...sl, pivotX: npX, pivotY: npY };
+        }
+        const rad = (sl.rotation * Math.PI) / 180;
+        const sxp = dpX * sl.scaleX;
+        const syp = dpY * sl.scaleY;
+        const wx = sxp * Math.cos(rad) - syp * Math.sin(rad);
+        const wy = sxp * Math.sin(rad) + syp * Math.cos(rad);
+        return {
+          ...sl,
+          pivotX: npX,
+          pivotY: npY,
+          offsetX: sl.offsetX + wx - dpX,
+          offsetY: sl.offsetY + wy - dpY,
+        };
+      }),
+    }));
+  },
+
+  setSliceTransform: (id, patch) => {
+    set((s) => ({
+      slices: s.slices.map((sl) => {
+        if (sl.id !== id) return sl;
+        return {
+          ...sl,
+          offsetX: patch.offsetX !== undefined && Number.isFinite(patch.offsetX) ? patch.offsetX : sl.offsetX,
+          offsetY: patch.offsetY !== undefined && Number.isFinite(patch.offsetY) ? patch.offsetY : sl.offsetY,
+          rotation: patch.rotation !== undefined && Number.isFinite(patch.rotation) ? Math.round(normalizeDeg(patch.rotation)) : sl.rotation,
+          scaleX: patch.scaleX !== undefined && Number.isFinite(patch.scaleX) ? clamp(patch.scaleX, 0.2, 3) : sl.scaleX,
+          scaleY: patch.scaleY !== undefined && Number.isFinite(patch.scaleY) ? clamp(patch.scaleY, 0.2, 3) : sl.scaleY,
+        };
+      }),
+    }));
+  },
+
+  resetSliceTransform: (id) => {
+    set((s) => ({
       slices: s.slices.map((sl) =>
-        sl.id === id ? { ...sl, pivotX: clamp(pivotX, 0, 1), pivotY: clamp(pivotY, 0, 1) } : sl,
+        sl.id === id ? { ...sl, offsetX: 0, offsetY: 0, rotation: 0, scaleX: 1, scaleY: 1 } : sl,
       ),
     }));
   },
@@ -731,6 +821,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       y: b.restY,
       scaleX: b.restScaleX,
       scaleY: b.restScaleY,
+      length: b.restLength ?? b.length,
+      z: b.restZ ?? b.z,
     }));
     if (s.mode === 'animate') {
       const anim = s.animations[s.currentAnimId];
@@ -882,7 +974,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     s.pushHistory();
     const nextAnims: Record<string, AnimationClip> = {
       ...s.animations,
-      [id]: { name, duration: dur, playEnd: dur, tracks: {}, posTracks: {}, scaleTracks: {} },
+      [id]: { name, duration: dur, playEnd: dur, tracks: {}, posTracks: {}, scaleTracks: {}, lenTracks: {}, zTracks: {} },
     };
     persistCustomAnimations(nextAnims);
     set({
@@ -999,8 +1091,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const s = get();
     const anim = s.animations[s.currentAnimId];
     const ids = new Set<string>();
-    (['tracks', 'posTracks', 'scaleTracks'] as TrackKey[]).forEach((track) => {
-      Object.entries(anim[track]).forEach(([bid, list]) => {
+    ALL_TRACK_KEYS.forEach((track) => {
+      Object.entries(anim[track] || {}).forEach(([bid, list]) => {
         (list as unknown as Array<{ t: number }>).forEach((k) => ids.add(`${bid}|${k.t.toFixed(2)}`));
       });
     });
@@ -1011,13 +1103,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   recordBoneTrack: (track, boneId, t, payload, silent = false) => {
     const s = get();
     const anim = s.animations[s.currentAnimId];
-    const nextAnim = upsertKeyInAnim(anim, track, boneId, t, payload);
+    const bone = buildBoneMap(s.bones)[boneId];
+    const defaultAtZero = bone ? getDefaultPayloadForTrack(bone, track) : undefined;
+    const { anim: nextAnim, addedZero } = upsertKeyInAnim(anim, track, boneId, t, payload, defaultAtZero);
     const nextAnims = { ...s.animations, [s.currentAnimId]: nextAnim };
     persistCustomAnimations(nextAnims);
     set({ animations: nextAnims });
     if (!silent) {
-      const bName = buildBoneMap(s.bones)[boneId]?.name ?? boneId;
-      s.showToast(`${bName} @ ${(Math.round(t * 20) / 20).toFixed(2)}s`);
+      const bName = bone?.name ?? boneId;
+      const rt = (Math.round(t * 20) / 20).toFixed(2);
+      s.showToast(addedZero ? `${bName} @ 0.00s + ${rt}s` : `${bName} @ ${rt}s`);
     }
   },
 
@@ -1028,18 +1123,30 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (!sel.length) return;
     s.pushHistory();
     let anim = s.animations[s.currentAnimId];
+    let addedZeroAny = false;
     for (const b of sel) {
-      anim = upsertKeyInAnim(anim, 'tracks', b.id, s.time, { v: Math.round(b.rot) });
-      anim = upsertKeyInAnim(anim, 'posTracks', b.id, s.time, { x: Math.round(b.x), y: Math.round(b.y) });
-      anim = upsertKeyInAnim(anim, 'scaleTracks', b.id, s.time, {
-        sx: Math.round(b.scaleX * 100) / 100,
-        sy: Math.round(b.scaleY * 100) / 100,
-      });
+      const r1 = upsertKeyInAnim(anim, 'tracks', b.id, s.time, { v: Math.round(b.rot) }, getDefaultPayloadForTrack(b, 'tracks'));
+      anim = r1.anim;
+      const r2 = upsertKeyInAnim(anim, 'posTracks', b.id, s.time, { x: Math.round(b.x), y: Math.round(b.y) }, getDefaultPayloadForTrack(b, 'posTracks'));
+      anim = r2.anim;
+      const r3 = upsertKeyInAnim(
+        anim,
+        'scaleTracks',
+        b.id,
+        s.time,
+        {
+          sx: Math.round(b.scaleX * 100) / 100,
+          sy: Math.round(b.scaleY * 100) / 100,
+        },
+        getDefaultPayloadForTrack(b, 'scaleTracks'),
+      );
+      anim = r3.anim;
+      if (r1.addedZero || r2.addedZero || r3.addedZero) addedZeroAny = true;
     }
     const nextAnims = { ...s.animations, [s.currentAnimId]: anim };
     persistCustomAnimations(nextAnims);
     set({ animations: nextAnims });
-    s.showToast(`${sel.length} pose @ ${s.time.toFixed(2)}s`);
+    s.showToast(addedZeroAny ? `${sel.length} pose @ 0.00s + ${s.time.toFixed(2)}s` : `${sel.length} pose @ ${s.time.toFixed(2)}s`);
   },
 
   deleteSelectedKeyframes: () => {
@@ -1050,8 +1157,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       if (!bid) return;
       const pre = makeSnapshot(s);
       let rm = 0;
-      (['tracks', 'posTracks', 'scaleTracks'] as TrackKey[]).forEach((track) => {
-        const list = anim[track][bid];
+      ALL_TRACK_KEYS.forEach((track) => {
+        const list = anim[track]?.[bid];
         if (!list) return;
         const idx = list.findIndex((k) => Math.abs(k.t - s.time) < 0.06);
         if (idx >= 0) {
@@ -1071,7 +1178,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
     s.pushHistory();
     const selSet = new Set(s.selectedKeys);
-    (['tracks', 'posTracks', 'scaleTracks'] as TrackKey[]).forEach((track) => {
+    ALL_TRACK_KEYS.forEach((track) => {
+      if (!anim[track]) return;
       Object.keys(anim[track]).forEach((bid) => {
         anim[track][bid] = anim[track][bid].filter((k) => !selSet.has(`${bid}|${k.t.toFixed(2)}`)) as never;
       });
@@ -1096,8 +1204,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const selSet = new Set(s.selectedKeys);
     const raw: Array<{ track: TrackKey; boneId: string; t: number; data: ClipboardKeyEntry['data'] }> = [];
     let minT = Infinity;
-    (['tracks', 'posTracks', 'scaleTracks'] as TrackKey[]).forEach((track) => {
-      Object.entries(anim[track]).forEach(([boneId, list]) => {
+    ALL_TRACK_KEYS.forEach((track) => {
+      Object.entries(anim[track] || {}).forEach(([boneId, list]) => {
         (list as unknown as Array<{ t: number }>).forEach((k) => {
           if (selSet.has(`${boneId}|${k.t.toFixed(2)}`)) {
             if (k.t < minT) minT = k.t;
@@ -1148,6 +1256,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }
     const nextSel = new Set<string>();
     entries.forEach((e) => {
+      if (!anim[e.track]) anim[e.track] = {};
       if (!anim[e.track][e.boneId]) anim[e.track][e.boneId] = [];
       const nt = clamp(Math.round((startT + e.dt) * 20) / 20, 0, anim.duration);
       const list = anim[e.track][e.boneId] as unknown as Array<Record<string, number>>;
@@ -1183,8 +1292,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const raw: Array<{ track: TrackKey; boneId: string; t: number; data: ClipboardKeyEntry['data'] }> = [];
     let minT = Infinity;
     let maxT = -Infinity;
-    (['tracks', 'posTracks', 'scaleTracks'] as TrackKey[]).forEach((track) => {
-      Object.entries(anim[track]).forEach(([boneId, list]) => {
+    ALL_TRACK_KEYS.forEach((track) => {
+      Object.entries(anim[track] || {}).forEach(([boneId, list]) => {
         (list as unknown as Array<{ t: number }>).forEach((k) => {
           if (selSet.has(`${boneId}|${k.t.toFixed(2)}`)) {
             if (k.t < minT) minT = k.t;
