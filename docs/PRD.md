@@ -1,9 +1,9 @@
 # PRD: 2D Skeletal Sprite Animator (Prototipe Bergaya Godot)
 
 **Nama Kode Proyek:** `BoneSprite 2D`  
-**Status:** Draft v0.1 — Untuk Review & Penyelarasan Konsep  
-**Target Platform (MVP):** Aplikasi Web Lokal (berjalan 100% di browser, tanpa butuh backend/server)  
-**Visualisasi UI Interaktif:** Lihat artifact [index.html](../index.html)
+**Status:** v0.1 — Migrated ke React + TypeScript + Vite + PWA  
+**Target Platform:** Web App & Installable Desktop App (PWA, 100% client-side/offline)  
+**Panduan Menjalankan:** Lihat [README.md](../README.md)
 
 ---
 

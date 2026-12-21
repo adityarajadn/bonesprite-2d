@@ -1,0 +1,1216 @@
+import { create } from 'zustand';
+import {
+  ANIM_STORAGE_KEY,
+  BUILTIN_ANIM_IDS,
+  DEFAULT_ANIMATIONS,
+  INITIAL_BONES,
+  cloneAnimations,
+  cloneBones,
+} from '../data/defaults';
+import { autoSliceCanvas, createDemoSpriteSheetCanvas, gridSliceCanvas } from '../engine/demoArt';
+import {
+  buildBoneMap,
+  computeWorldTransforms,
+  getSubtreeBones,
+  isDescendant,
+} from '../engine/hierarchy';
+import { clamp, computePoseForTime, getPlayEnd } from '../engine/math';
+import type {
+  AnimationClip,
+  Bone,
+  BoneContextMenuState,
+  ClipboardKeyEntry,
+  EasingMode,
+  EditorMode,
+  FocusPane,
+  HistorySnapshot,
+  KeyContextMenuState,
+  LeftTab,
+  MetaTab,
+  SpriteSlice,
+  TrackKey,
+  ViewportTool,
+} from '../types/editor';
+
+function loadInitialAnimations(): Record<string, AnimationClip> {
+  const anims = cloneAnimations(DEFAULT_ANIMATIONS);
+  try {
+    const raw = localStorage.getItem(ANIM_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, Partial<AnimationClip>>;
+      Object.entries(parsed || {}).forEach(([id, data]) => {
+        if (data && typeof data === 'object' && data.name) {
+          const dur = clamp(Number(data.duration) || 2.0, 0.2, 30);
+          anims[id] = {
+            name: String(data.name),
+            duration: dur,
+            playEnd: clamp(Number(data.playEnd ?? dur) || dur, 0.1, dur),
+            tracks: data.tracks || {},
+            posTracks: data.posTracks || {},
+            scaleTracks: data.scaleTracks || {},
+          };
+        }
+      });
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return anims;
+}
+
+function persistCustomAnimations(animations: Record<string, AnimationClip>): void {
+  try {
+    const custom: Record<string, AnimationClip> = {};
+    Object.entries(animations).forEach(([id, data]) => {
+      if (!BUILTIN_ANIM_IDS.has(id)) custom[id] = data;
+    });
+    localStorage.setItem(ANIM_STORAGE_KEY, JSON.stringify(custom));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+let toastTimer: number | null = null;
+const initialSheet = createDemoSpriteSheetCanvas();
+const initialSliceRes = autoSliceCanvas(initialSheet, 1);
+const initialAnimations = loadInitialAnimations();
+
+export function applyPoseToBones(
+  bones: Bone[],
+  anim: AnimationClip,
+  t: number,
+  easing: EasingMode,
+): Bone[] {
+  const pose = computePoseForTime(bones, anim, t, easing);
+  return bones.map((b) => {
+    const p = pose[b.id];
+    if (!p) return b;
+    return { ...b, rot: p.rot, x: p.x, y: p.y, scaleX: p.scaleX, scaleY: p.scaleY };
+  });
+}
+
+function upsertKeyInAnim(
+  anim: AnimationClip,
+  track: TrackKey,
+  bid: string,
+  time: number,
+  payload: Record<string, number>,
+): AnimationClip {
+  const rt = Math.round(time * 20) / 20;
+  const prevList = anim[track][bid] || [];
+  const nextList = prevList.map((k) => ({ ...k }));
+  const exIdx = nextList.findIndex((k) => Math.abs(k.t - rt) < 0.03);
+  if (exIdx >= 0) {
+    nextList[exIdx] = { ...nextList[exIdx], ...payload } as never;
+  } else {
+    nextList.push({ t: rt, ...payload } as never);
+    nextList.sort((a, b) => a.t - b.t);
+  }
+  return {
+    ...anim,
+    [track]: { ...anim[track], [bid]: nextList },
+  };
+}
+
+function makeSnapshot(s: EditorState): HistorySnapshot {
+  return {
+    bones: cloneBones(s.bones),
+    animations: cloneAnimations(s.animations),
+    selectedBoneId: s.selectedBoneId,
+    selectedBoneIds: [...s.selectedBoneIds],
+    selectedKeys: [...s.selectedKeys],
+  };
+}
+
+const MAX_HISTORY = 45;
+
+export interface EditorState {
+  mode: EditorMode;
+  activeTool: ViewportTool;
+  leftTab: LeftTab;
+  metaTab: MetaTab;
+  sheetCanvas: HTMLCanvasElement;
+  sheetVersion: number;
+  slices: SpriteSlice[];
+  selectedSliceId: string | null;
+  manualSliceMode: boolean;
+  sliceCounter: number;
+
+  bones: Bone[];
+  boneCounter: number;
+  selectedBoneId: string | null;
+  selectedBoneIds: string[];
+  chainParentId: string | null;
+  parentSourceId: string | null;
+  parentHoverId: string | null;
+
+  animations: Record<string, AnimationClip>;
+  currentAnimId: string;
+  time: number;
+  playing: boolean;
+  recording: boolean;
+  loop: boolean;
+  easing: EasingMode;
+  selectedKeys: string[];
+
+  clipboardBones: Bone[] | null;
+  clipboardKeys: ClipboardKeyEntry[] | null;
+  lastFocusPane: FocusPane;
+
+  panX: number;
+  panY: number;
+  zoom: number;
+  ikLock: boolean;
+  showBones: boolean;
+  showGizmo: boolean;
+  showOnion: boolean;
+
+  boneCtxMenu: BoneContextMenuState | null;
+  keyCtxMenu: KeyContextMenuState | null;
+  newAnimModalOpen: boolean;
+  toast: string;
+
+  historyUndo: HistorySnapshot[];
+  historyRedo: HistorySnapshot[];
+
+  // Actions
+  showToast: (msg: string) => void;
+  setMode: (mode: EditorMode) => void;
+  setActiveTool: (tool: ViewportTool) => void;
+  setLeftTab: (tab: LeftTab) => void;
+  setMetaTab: (tab: MetaTab) => void;
+  setLastFocusPane: (pane: FocusPane) => void;
+  setPanZoom: (panX: number, panY: number, zoom: number) => void;
+  resetView: () => void;
+  toggleFlag: (key: 'ikLock' | 'showBones' | 'showGizmo' | 'showOnion' | 'recording' | 'loop' | 'manualSliceMode') => void;
+  setBoneCtxMenu: (menu: BoneContextMenuState | null) => void;
+  setKeyCtxMenu: (menu: KeyContextMenuState | null) => void;
+  closeMenus: () => void;
+  setNewAnimModalOpen: (open: boolean) => void;
+
+  captureSnap: () => HistorySnapshot;
+  pushHistory: (preSnap?: HistorySnapshot) => void;
+  undo: () => void;
+  redo: () => void;
+
+  // Slicer
+  setSheetCanvas: (canvas: HTMLCanvasElement, autoSlice?: boolean) => void;
+  runAutoSlice: (silent?: boolean) => void;
+  runGridSlice: (cols: number, rows: number) => void;
+  addManualSlice: (x: number, y: number, w: number, h: number) => void;
+  clearSlices: () => void;
+  selectSlice: (id: string | null) => void;
+  renameSlice: (id: string, name: string) => void;
+  setSlicePivot: (id: string, pivotX: number, pivotY: number) => void;
+  deleteSelectedSlice: () => void;
+  attachSliceToSelectedBone: (sliceId: string) => void;
+
+  // Bones & Rig
+  setSingleBone: (id: string | null) => void;
+  toggleSelectBone: (id: string) => void;
+  setSelectedBones: (ids: string[], primaryId?: string | null) => void;
+  selectAllBones: () => void;
+  setBonesLive: (bones: Bone[]) => void;
+  setChainParentId: (id: string | null) => void;
+  setParentSourceId: (id: string | null) => void;
+  setParentHoverId: (id: string | null) => void;
+  renameBone: (id: string, name: string) => void;
+  toggleBoneVisible: (ids: string[]) => void;
+  addBoneAtWorld: (lx: number, ly: number, parentId: string | null) => void;
+  addChildBoneUnder: (parentId: string | null) => void;
+  reparentBonePreserveWorld: (
+    boneId: string,
+    newParentId: string | null,
+    insertRefId?: string | null,
+    insertPos?: 'before' | 'after',
+  ) => void;
+  deleteBoneSubtree: (targetIds: string[]) => void;
+  resetBonesTransform: (ids: string[]) => void;
+  resetPoseToRest: () => void;
+  clearRig: () => void;
+  loadDemoRig: () => void;
+  copyBoneSubtree: (id: string) => void;
+  cutBoneSubtree: (id: string) => void;
+  pasteBoneSubtree: (parentId: string | null) => void;
+  duplicateBoneSubtree: (id: string) => void;
+
+  // Timeline & Animation
+  selectAnimation: (id: string) => void;
+  createAnimation: (name: string, duration: number) => void;
+  deleteAnimation: (id: string) => void;
+  setTime: (t: number, stopPlaying?: boolean) => void;
+  setPlaying: (playing: boolean) => void;
+  togglePlay: () => void;
+  stopPlayback: () => void;
+  setAnimPlayEnd: (playEnd: number, commit?: boolean, preSnap?: HistorySnapshot) => void;
+  setAnimDuration: (duration: number) => void;
+  setSelectedKeys: (keys: string[]) => void;
+  toggleSelectKey: (kId: string) => void;
+  selectAllKeys: () => void;
+  recordBoneTrack: (track: TrackKey, boneId: string, t: number, payload: Record<string, number>, silent?: boolean) => void;
+  addPoseKeyForSelected: () => void;
+  deleteSelectedKeyframes: () => void;
+  copySelectedKeyframes: (silent?: boolean) => boolean;
+  cutSelectedKeyframes: () => void;
+  pasteKeyframesAt: (targetTime: number, sourceEntries?: ClipboardKeyEntry[] | null) => void;
+  duplicateSelectedKeyframes: () => void;
+  setAnimLive: (anim: AnimationClip, selectedKeys: string[]) => void;
+}
+
+export const useEditorStore = create<EditorState>((set, get) => ({
+  mode: 'rig',
+  activeTool: 'transform',
+  leftTab: 'hierarchy',
+  metaTab: 'json',
+  sheetCanvas: initialSheet,
+  sheetVersion: 1,
+  slices: initialSliceRes.slices,
+  selectedSliceId: initialSliceRes.slices[0]?.id ?? null,
+  manualSliceMode: false,
+  sliceCounter: initialSliceRes.nextCounter,
+
+  bones: applyPoseToBones(cloneBones(INITIAL_BONES), initialAnimations.wave, 0.45, 'easeInOut'),
+  boneCounter: 1,
+  selectedBoneId: 'shin_l',
+  selectedBoneIds: ['shin_l'],
+  chainParentId: null,
+  parentSourceId: null,
+  parentHoverId: null,
+
+  animations: initialAnimations,
+  currentAnimId: 'wave',
+  time: 0.45,
+  playing: false,
+  recording: true,
+  loop: true,
+  easing: 'easeInOut',
+  selectedKeys: [],
+
+  clipboardBones: null,
+  clipboardKeys: null,
+  lastFocusPane: 'viewport',
+
+  panX: 0,
+  panY: 0,
+  zoom: 1.0,
+  ikLock: true,
+  showBones: true,
+  showGizmo: true,
+  showOnion: false,
+
+  boneCtxMenu: null,
+  keyCtxMenu: null,
+  newAnimModalOpen: false,
+  toast: '',
+
+  historyUndo: [],
+  historyRedo: [],
+
+  showToast: (msg) => {
+    if (toastTimer) window.clearTimeout(toastTimer);
+    set({ toast: msg });
+    toastTimer = window.setTimeout(() => set({ toast: '' }), 2200);
+  },
+
+  setMode: (mode) => {
+    const s = get();
+    let bones = s.bones;
+    let activeTool = s.activeTool;
+    let playing = s.playing;
+    if (mode === 'rig') {
+      playing = false;
+      bones = bones.map((b) => ({
+        ...b,
+        rot: b.restRot,
+        x: b.restX,
+        y: b.restY,
+        scaleX: b.restScaleX,
+        scaleY: b.restScaleY,
+      }));
+    } else if (mode === 'animate') {
+      if (activeTool === 'addbone' || activeTool === 'parent') activeTool = 'transform';
+      const anim = s.animations[s.currentAnimId];
+      if (anim) bones = applyPoseToBones(bones, anim, s.time, s.easing);
+    }
+    set({
+      mode,
+      bones,
+      activeTool,
+      playing,
+      chainParentId: null,
+      parentSourceId: null,
+      parentHoverId: null,
+      boneCtxMenu: null,
+      keyCtxMenu: null,
+    });
+  },
+
+  setActiveTool: (tool) => {
+    const s = get();
+    set({
+      activeTool: tool,
+      chainParentId: tool === 'addbone' ? s.chainParentId : null,
+      parentSourceId: tool === 'parent' && s.selectedBoneIds.length === 1 ? s.selectedBoneId : null,
+      parentHoverId: null,
+      showGizmo: true,
+    });
+  },
+
+  setLeftTab: (leftTab) => set({ leftTab }),
+  setMetaTab: (metaTab) => set({ metaTab }),
+  setLastFocusPane: (lastFocusPane) => set({ lastFocusPane }),
+  setPanZoom: (panX, panY, zoom) => set({ panX, panY, zoom }),
+  resetView: () => set({ panX: 0, panY: 0, zoom: 1.0 }),
+  toggleFlag: (key) => set((s) => ({ [key]: !s[key] } as Partial<EditorState>)),
+  setBoneCtxMenu: (boneCtxMenu) => set({ boneCtxMenu, keyCtxMenu: null }),
+  setKeyCtxMenu: (keyCtxMenu) => set({ keyCtxMenu, boneCtxMenu: null }),
+  closeMenus: () => set({ boneCtxMenu: null, keyCtxMenu: null }),
+  setNewAnimModalOpen: (newAnimModalOpen) => set({ newAnimModalOpen }),
+
+  captureSnap: () => makeSnapshot(get()),
+
+  pushHistory: (preSnap) => {
+    const s = get();
+    const snap = preSnap ?? makeSnapshot(s);
+    const prev = s.historyUndo[s.historyUndo.length - 1];
+    if (prev && JSON.stringify(prev) === JSON.stringify(snap)) return;
+    const nextUndo = [...s.historyUndo, snap];
+    if (nextUndo.length > MAX_HISTORY) nextUndo.shift();
+    persistCustomAnimations(s.animations);
+    set({ historyUndo: nextUndo, historyRedo: [] });
+  },
+
+  undo: () => {
+    const s = get();
+    if (!s.historyUndo.length) {
+      s.showToast('Undo empty');
+      return;
+    }
+    const current = makeSnapshot(s);
+    const target = s.historyUndo[s.historyUndo.length - 1];
+    const nextAnims = cloneAnimations(target.animations);
+    const nextAnimId = nextAnims[s.currentAnimId] ? s.currentAnimId : Object.keys(nextAnims)[0] || 'wave';
+    const nextTime = clamp(s.time, 0, nextAnims[nextAnimId].duration);
+    const nextBones =
+      s.mode === 'animate'
+        ? applyPoseToBones(cloneBones(target.bones), nextAnims[nextAnimId], nextTime, s.easing)
+        : cloneBones(target.bones);
+    persistCustomAnimations(nextAnims);
+    set({
+      bones: nextBones,
+      animations: nextAnims,
+      currentAnimId: nextAnimId,
+      time: nextTime,
+      selectedBoneId: target.selectedBoneId,
+      selectedBoneIds: [...target.selectedBoneIds],
+      selectedKeys: [...target.selectedKeys],
+      chainParentId: null,
+      parentSourceId: null,
+      parentHoverId: null,
+      historyUndo: s.historyUndo.slice(0, -1),
+      historyRedo: [...s.historyRedo, current],
+    });
+    s.showToast(`↶ Undo (${s.historyUndo.length - 1})`);
+  },
+
+  redo: () => {
+    const s = get();
+    if (!s.historyRedo.length) {
+      s.showToast('Redo empty');
+      return;
+    }
+    const current = makeSnapshot(s);
+    const target = s.historyRedo[s.historyRedo.length - 1];
+    const nextAnims = cloneAnimations(target.animations);
+    const nextAnimId = nextAnims[s.currentAnimId] ? s.currentAnimId : Object.keys(nextAnims)[0] || 'wave';
+    const nextTime = clamp(s.time, 0, nextAnims[nextAnimId].duration);
+    const nextBones =
+      s.mode === 'animate'
+        ? applyPoseToBones(cloneBones(target.bones), nextAnims[nextAnimId], nextTime, s.easing)
+        : cloneBones(target.bones);
+    persistCustomAnimations(nextAnims);
+    set({
+      bones: nextBones,
+      animations: nextAnims,
+      currentAnimId: nextAnimId,
+      time: nextTime,
+      selectedBoneId: target.selectedBoneId,
+      selectedBoneIds: [...target.selectedBoneIds],
+      selectedKeys: [...target.selectedKeys],
+      chainParentId: null,
+      parentSourceId: null,
+      parentHoverId: null,
+      historyUndo: [...s.historyUndo, current],
+      historyRedo: s.historyRedo.slice(0, -1),
+    });
+    s.showToast(`↷ Redo (${s.historyRedo.length - 1})`);
+  },
+
+  // Slicer
+  setSheetCanvas: (canvas, shouldSlice = true) => {
+    if (shouldSlice) {
+      const res = autoSliceCanvas(canvas, get().sliceCounter);
+      set({
+        sheetCanvas: canvas,
+        sheetVersion: get().sheetVersion + 1,
+        slices: res.slices,
+        sliceCounter: res.nextCounter,
+        selectedSliceId: res.slices[0]?.id ?? null,
+      });
+      get().showToast(`Auto Slice: ${res.slices.length}`);
+    } else {
+      set({ sheetCanvas: canvas, sheetVersion: get().sheetVersion + 1 });
+    }
+  },
+
+  runAutoSlice: (silent = false) => {
+    const s = get();
+    const res = autoSliceCanvas(s.sheetCanvas, s.sliceCounter);
+    set({ slices: res.slices, sliceCounter: res.nextCounter, selectedSliceId: res.slices[0]?.id ?? null });
+    if (!silent) s.showToast(`Auto Slice: ${res.slices.length}`);
+  },
+
+  runGridSlice: (cols, rows) => {
+    const s = get();
+    const c = clamp(cols || 4, 1, 12);
+    const r = clamp(rows || 2, 1, 12);
+    const res = gridSliceCanvas(s.sheetCanvas, c, r, s.sliceCounter);
+    set({ slices: res.slices, sliceCounter: res.nextCounter, selectedSliceId: res.slices[0]?.id ?? null });
+    s.showToast(`Grid ${c}×${r}`);
+  },
+
+  addManualSlice: (x, y, w, h) => {
+    const s = get();
+    const ns: SpriteSlice = {
+      id: `slice_${s.sliceCounter}`,
+      name: `custom_${s.slices.length + 1}`,
+      x: Math.round(x),
+      y: Math.round(y),
+      w: Math.round(w),
+      h: Math.round(h),
+      pivotX: 0.5,
+      pivotY: 0.5,
+    };
+    set({
+      slices: [...s.slices, ns],
+      sliceCounter: s.sliceCounter + 1,
+      selectedSliceId: ns.id,
+    });
+    s.showToast(`Added ${ns.name}`);
+  },
+
+  clearSlices: () => set({ slices: [], selectedSliceId: null }),
+  selectSlice: (selectedSliceId) => set({ selectedSliceId }),
+
+  renameSlice: (id, name) => {
+    set((s) => ({
+      slices: s.slices.map((sl) => (sl.id === id ? { ...sl, name } : sl)),
+      bones: s.bones.map((bn) => (bn.spriteId === id ? { ...bn, name } : bn)),
+    }));
+  },
+
+  setSlicePivot: (id, pivotX, pivotY) => {
+    set((s) => ({
+      slices: s.slices.map((sl) =>
+        sl.id === id ? { ...sl, pivotX: clamp(pivotX, 0, 1), pivotY: clamp(pivotY, 0, 1) } : sl,
+      ),
+    }));
+  },
+
+  deleteSelectedSlice: () => {
+    const s = get();
+    const delId = s.selectedSliceId;
+    if (!delId) return;
+    const nextSlices = s.slices.filter((sl) => sl.id !== delId);
+    set({
+      slices: nextSlices,
+      selectedSliceId: nextSlices[0]?.id ?? null,
+      bones: s.bones.map((bn) => (bn.spriteId === delId ? { ...bn, spriteId: null } : bn)),
+    });
+  },
+
+  attachSliceToSelectedBone: (sliceId) => {
+    const s = get();
+    const sl = s.slices.find((x) => x.id === sliceId);
+    if (!sl) return;
+    if (!s.selectedBoneId) {
+      s.showToast('Pilih bone dulu.');
+      return;
+    }
+    s.pushHistory();
+    set({
+      bones: s.bones.map((bn) =>
+        bn.id === s.selectedBoneId
+          ? { ...bn, spriteId: sl.id, builtinPart: null, name: sl.name }
+          : bn,
+      ),
+    });
+    s.showToast(`${sl.name} → bone`);
+  },
+
+  // Bones & Rig
+  setSingleBone: (id) => set({ selectedBoneId: id, selectedBoneIds: id ? [id] : [] }),
+
+  toggleSelectBone: (id) => {
+    const s = get();
+    const has = s.selectedBoneIds.includes(id);
+    if (has && s.selectedBoneIds.length > 1) {
+      const next = s.selectedBoneIds.filter((x) => x !== id);
+      set({ selectedBoneIds: next, selectedBoneId: next[0] ?? null });
+    } else if (!has) {
+      set({ selectedBoneIds: [...s.selectedBoneIds, id], selectedBoneId: id });
+    } else {
+      set({ selectedBoneId: id });
+    }
+  },
+
+  setSelectedBones: (ids, primaryId) => {
+    set({ selectedBoneIds: ids, selectedBoneId: primaryId !== undefined ? primaryId : (ids[0] ?? null) });
+  },
+
+  selectAllBones: () => {
+    const s = get();
+    set({ selectedBoneIds: s.bones.map((b) => b.id), selectedBoneId: s.bones[0]?.id ?? null });
+    s.showToast(`${s.bones.length} bones`);
+  },
+
+  setBonesLive: (bones) => set({ bones }),
+  setChainParentId: (chainParentId) => set({ chainParentId }),
+  setParentSourceId: (parentSourceId) => set({ parentSourceId }),
+  setParentHoverId: (parentHoverId) => set({ parentHoverId }),
+
+  renameBone: (id, name) => set((s) => ({ bones: s.bones.map((b) => (b.id === id ? { ...b, name } : b)) })),
+
+  toggleBoneVisible: (ids) => {
+    const idSet = new Set(ids);
+    get().pushHistory();
+    set((s) => ({ bones: s.bones.map((b) => (idSet.has(b.id) ? { ...b, visible: !b.visible } : b)) }));
+  },
+
+  addBoneAtWorld: (lx, ly, parentId) => {
+    const s = get();
+    s.pushHistory();
+    const id = `bone_${s.boneCounter}`;
+    const name = `Bone_${s.boneCounter}`;
+    if (!parentId) {
+      const newBone: Bone = {
+        id, name, parent: null, restX: lx, restY: ly, x: lx, y: ly,
+        length: 28, restLength: 28, tipAngle: -Math.PI / 2,
+        restRot: 0, rot: 0, restScaleX: 1, restScaleY: 1, scaleX: 1, scaleY: 1,
+        z: 0, visible: true, builtinPart: null, spriteId: null,
+      };
+      set({ bones: [...s.bones, newBone], boneCounter: s.boneCounter + 1, chainParentId: id, selectedBoneId: id, selectedBoneIds: [id] });
+      return;
+    }
+    const len = Math.max(18, Math.round(Math.hypot(lx, ly)));
+    const ang = Math.atan2(ly, lx);
+    const updatedBones = s.bones.map((b) =>
+      b.id === parentId ? { ...b, length: len, restLength: len, tipAngle: ang } : b,
+    );
+    const newBone: Bone = {
+      id, name, parent: parentId, restX: lx, restY: ly, x: lx, y: ly,
+      length: 26, restLength: 26, tipAngle: ang,
+      restRot: 0, rot: 0, restScaleX: 1, restScaleY: 1, scaleX: 1, scaleY: 1,
+      z: 0, visible: true, builtinPart: null, spriteId: null,
+    };
+    set({ bones: [...updatedBones, newBone], boneCounter: s.boneCounter + 1, chainParentId: id, selectedBoneId: id, selectedBoneIds: [id] });
+  },
+
+  addChildBoneUnder: (parentId) => {
+    const s = get();
+    s.pushHistory();
+    const id = `bone_${s.boneCounter}`;
+    const name = `Bone_${s.boneCounter}`;
+    const parent = parentId ? buildBoneMap(s.bones)[parentId] : undefined;
+    const lx = parent ? Math.round(Math.cos(parent.tipAngle) * Math.max(24, parent.length)) : 0;
+    const ly = parent ? Math.round(Math.sin(parent.tipAngle) * Math.max(24, parent.length)) : 0;
+    const newBone: Bone = {
+      id, name, parent: parent ? parent.id : null, restX: lx, restY: ly, x: lx, y: ly,
+      length: parent ? 28 : 32, restLength: parent ? 28 : 32,
+      tipAngle: parent ? parent.tipAngle : -Math.PI / 2,
+      restRot: 0, rot: 0, restScaleX: 1, restScaleY: 1, scaleX: 1, scaleY: 1,
+      z: 0, visible: true, builtinPart: null, spriteId: null,
+    };
+    set({ bones: [...s.bones, newBone], boneCounter: s.boneCounter + 1, selectedBoneId: id, selectedBoneIds: [id] });
+    s.showToast(`+ ${name}`);
+  },
+
+  reparentBonePreserveWorld: (boneId, newParentId, insertRefId = null, insertPos = 'after') => {
+    const s = get();
+    if (boneId === newParentId || (newParentId && isDescendant(s.bones, newParentId, boneId))) {
+      s.showToast('Cannot parent to own descendant');
+      return;
+    }
+    const map = buildBoneMap(s.bones);
+    const orig = map[boneId];
+    if (!orig) return;
+    s.pushHistory();
+
+    const world = computeWorldTransforms(s.bones, 0, 0, 1.0);
+    const bw = world[boneId];
+    let updated: Bone = { ...orig };
+
+    if (orig.parent !== newParentId && bw) {
+      if (!newParentId) {
+        updated.parent = null;
+        updated.x = Math.round(bw.x);
+        updated.y = Math.round(bw.y);
+        updated.rot = Math.round((bw.angle * 180) / Math.PI);
+      } else {
+        const pw = world[newParentId];
+        const dx = bw.x - pw.x;
+        const dy = bw.y - pw.y;
+        const cos = Math.cos(-pw.angle);
+        const sin = Math.sin(-pw.angle);
+        updated.parent = newParentId;
+        updated.x = Math.round((dx * cos - dy * sin) / pw.sx);
+        updated.y = Math.round((dx * sin + dy * cos) / pw.sy);
+        let deg = ((bw.angle - pw.angle) * 180) / Math.PI;
+        while (deg > 180) deg -= 360;
+        while (deg < -180) deg += 360;
+        updated.rot = Math.round(deg);
+      }
+      updated.restX = updated.x;
+      updated.restY = updated.y;
+      updated.restRot = updated.rot;
+    }
+
+    let nextBones = s.bones.map((b) => (b.id === boneId ? updated : b));
+    if (insertRefId && insertRefId !== boneId) {
+      nextBones = nextBones.filter((x) => x.id !== boneId);
+      const idx = nextBones.findIndex((x) => x.id === insertRefId);
+      if (idx < 0) nextBones.push(updated);
+      else nextBones.splice(insertPos === 'before' ? idx : idx + 1, 0, updated);
+    }
+
+    set({ bones: nextBones });
+    const targetName = newParentId ? map[newParentId]?.name : 'Root';
+    s.showToast(`${orig.name} → ${targetName}`);
+  },
+
+  deleteBoneSubtree: (targetIds) => {
+    if (!targetIds.length) return;
+    const s = get();
+    s.pushHistory();
+    const rm = new Set<string>();
+    for (const tid of targetIds) {
+      for (const b of getSubtreeBones(s.bones, tid)) rm.add(b.id);
+    }
+    const nextBones = s.bones.filter((b) => !rm.has(b.id));
+    set({
+      bones: nextBones,
+      selectedBoneId: nextBones[0]?.id ?? null,
+      selectedBoneIds: nextBones[0] ? [nextBones[0].id] : [],
+      chainParentId: null,
+      parentSourceId: null,
+      parentHoverId: null,
+    });
+    s.showToast(`Deleted ${rm.size} bone`);
+  },
+
+  resetBonesTransform: (ids) => {
+    const idSet = new Set(ids);
+    get().pushHistory();
+    set((s) => ({
+      bones: s.bones.map((b) =>
+        idSet.has(b.id)
+          ? { ...b, rot: 0, restRot: 0, scaleX: 1, scaleY: 1, restScaleX: 1, restScaleY: 1 }
+          : b,
+      ),
+    }));
+    get().showToast('Transform reset');
+  },
+
+  resetPoseToRest: () => {
+    const s = get();
+    s.pushHistory();
+    let nextBones = s.bones.map((b) => ({
+      ...b,
+      rot: b.restRot,
+      x: b.restX,
+      y: b.restY,
+      scaleX: b.restScaleX,
+      scaleY: b.restScaleY,
+    }));
+    if (s.mode === 'animate') {
+      const anim = s.animations[s.currentAnimId];
+      if (anim) nextBones = applyPoseToBones(nextBones, anim, s.time, s.easing);
+    }
+    set({ bones: nextBones });
+  },
+
+  clearRig: () => {
+    const s = get();
+    s.pushHistory();
+    set({
+      bones: [],
+      selectedBoneId: null,
+      selectedBoneIds: [],
+      chainParentId: null,
+      parentSourceId: null,
+      parentHoverId: null,
+      activeTool: 'addbone',
+      mode: 'rig',
+      playing: false,
+    });
+    s.showToast('Rig cleared');
+  },
+
+  loadDemoRig: () => {
+    const s = get();
+    s.pushHistory();
+    let bones = cloneBones(INITIAL_BONES);
+    if (s.mode === 'animate') {
+      const anim = s.animations[s.currentAnimId];
+      if (anim) bones = applyPoseToBones(bones, anim, s.time, s.easing);
+    }
+    set({
+      bones,
+      selectedBoneId: 'shin_l',
+      selectedBoneIds: ['shin_l'],
+      chainParentId: null,
+      parentSourceId: null,
+      parentHoverId: null,
+      activeTool: 'transform',
+    });
+  },
+
+  copyBoneSubtree: (id) => {
+    const s = get();
+    const b = buildBoneMap(s.bones)[id];
+    if (!b) return;
+    const sub = cloneBones(getSubtreeBones(s.bones, id));
+    set({ clipboardBones: sub });
+    s.showToast(`Copied ${b.name}`);
+  },
+
+  cutBoneSubtree: (id) => {
+    const s = get();
+    const b = buildBoneMap(s.bones)[id];
+    if (!b) return;
+    const sub = cloneBones(getSubtreeBones(s.bones, id));
+    set({ clipboardBones: sub });
+    s.deleteBoneSubtree([id]);
+    s.showToast(`Cut ${b.name}`);
+  },
+
+  pasteBoneSubtree: (parentId) => {
+    const s = get();
+    if (!s.clipboardBones?.length) return;
+    s.pushHistory();
+    const rootOld = s.clipboardBones[0];
+    let counter = s.boneCounter;
+    const remap: Record<string, string> = {};
+    for (const b of s.clipboardBones) remap[b.id] = `bone_${counter++}`;
+    const clones: Bone[] = s.clipboardBones.map((b) => {
+      const isRoot = b.id === rootOld.id;
+      return {
+        ...b,
+        id: remap[b.id],
+        name: `${b.name}_copy`,
+        parent: isRoot ? parentId : (b.parent ? remap[b.parent] : parentId),
+        x: b.x + (isRoot ? 16 : 0),
+        y: b.y + (isRoot ? 16 : 0),
+        restX: b.restX + (isRoot ? 16 : 0),
+        restY: b.restY + (isRoot ? 16 : 0),
+      };
+    });
+    set({
+      bones: [...s.bones, ...clones],
+      boneCounter: counter,
+      selectedBoneId: clones[0].id,
+      selectedBoneIds: [clones[0].id],
+    });
+    s.showToast(`Pasted ${clones[0].name}`);
+  },
+
+  duplicateBoneSubtree: (id) => {
+    const s = get();
+    const b = buildBoneMap(s.bones)[id];
+    if (!b) return;
+    const sub = cloneBones(getSubtreeBones(s.bones, id));
+    s.pushHistory();
+    const rootOld = sub[0];
+    let counter = s.boneCounter;
+    const remap: Record<string, string> = {};
+    for (const x of sub) remap[x.id] = `bone_${counter++}`;
+    const clones: Bone[] = sub.map((x) => {
+      const isRoot = x.id === rootOld.id;
+      return {
+        ...x,
+        id: remap[x.id],
+        name: `${x.name}_copy`,
+        parent: isRoot ? b.parent : (x.parent ? remap[x.parent] : b.parent),
+        x: x.x + (isRoot ? 20 : 0),
+        y: x.y + (isRoot ? 12 : 0),
+        restX: x.restX + (isRoot ? 20 : 0),
+        restY: x.restY + (isRoot ? 12 : 0),
+      };
+    });
+    set({
+      bones: [...s.bones, ...clones],
+      boneCounter: counter,
+      selectedBoneId: clones[0].id,
+      selectedBoneIds: [clones[0].id],
+    });
+    s.showToast(`Duplicated ${b.name}`);
+  },
+
+  // Timeline & Animation
+  selectAnimation: (id) => {
+    const s = get();
+    const anim = s.animations[id];
+    if (!anim) return;
+    set({
+      currentAnimId: id,
+      selectedKeys: [],
+      time: 0,
+      playing: false,
+      bones: applyPoseToBones(s.bones, anim, 0, s.easing),
+    });
+  },
+
+  createAnimation: (rawName, rawDur) => {
+    const name = rawName.trim();
+    if (!name) return;
+    const s = get();
+    const dur = clamp(Number.isNaN(rawDur) ? 2.0 : Math.round(rawDur * 10) / 10, 0.2, 30);
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'anim';
+    let id = slug;
+    let idx = 2;
+    while (s.animations[id]) id = `${slug}_${idx++}`;
+    s.pushHistory();
+    const nextAnims: Record<string, AnimationClip> = {
+      ...s.animations,
+      [id]: { name, duration: dur, playEnd: dur, tracks: {}, posTracks: {}, scaleTracks: {} },
+    };
+    persistCustomAnimations(nextAnims);
+    set({
+      animations: nextAnims,
+      currentAnimId: id,
+      selectedKeys: [],
+      time: 0,
+      playing: false,
+      mode: 'animate',
+      newAnimModalOpen: false,
+      bones: applyPoseToBones(s.bones, nextAnims[id], 0, s.easing),
+    });
+    s.showToast(`Created "${name}" (${dur.toFixed(1)}s)`);
+  },
+
+  deleteAnimation: (id) => {
+    const s = get();
+    const keys = Object.keys(s.animations);
+    if (BUILTIN_ANIM_IDS.has(id) || keys.length <= 1) return;
+    const delName = s.animations[id]?.name || id;
+    s.pushHistory();
+    const nextAnims = { ...s.animations };
+    delete nextAnims[id];
+    const nextId = s.currentAnimId === id ? Object.keys(nextAnims)[0] : s.currentAnimId;
+    persistCustomAnimations(nextAnims);
+    set({
+      animations: nextAnims,
+      currentAnimId: nextId,
+      selectedKeys: [],
+      time: 0,
+      playing: false,
+      bones: applyPoseToBones(s.bones, nextAnims[nextId], 0, s.easing),
+    });
+    s.showToast(`Deleted "${delName}"`);
+  },
+
+  setTime: (t, stopPlaying = false) => {
+    const s = get();
+    const anim = s.animations[s.currentAnimId];
+    const nextT = clamp(t, 0, anim.duration);
+    set({
+      time: nextT,
+      playing: stopPlaying ? false : s.playing,
+      bones: applyPoseToBones(s.bones, anim, nextT, s.easing),
+    });
+  },
+
+  setPlaying: (playing) => set({ playing }),
+
+  togglePlay: () => {
+    const s = get();
+    const anim = s.animations[s.currentAnimId];
+    const endT = getPlayEnd(anim);
+    const nextPlaying = !s.playing;
+    const nextTime = nextPlaying && s.time >= endT - 0.01 ? 0 : s.time;
+    set({
+      mode: s.mode === 'rig' ? 'animate' : s.mode,
+      playing: nextPlaying,
+      time: nextTime,
+      bones: applyPoseToBones(s.bones, anim, nextTime, s.easing),
+    });
+  },
+
+  stopPlayback: () => {
+    const s = get();
+    const anim = s.animations[s.currentAnimId];
+    set({ playing: false, time: 0, bones: applyPoseToBones(s.bones, anim, 0, s.easing) });
+  },
+
+  setAnimPlayEnd: (playEnd, commit = true, preSnap) => {
+    const s = get();
+    const anim = s.animations[s.currentAnimId];
+    const nextEnd = clamp(Math.round(playEnd * 20) / 20, 0.1, anim.duration);
+    if (commit) s.pushHistory(preSnap);
+    const nextAnims = { ...s.animations, [s.currentAnimId]: { ...anim, playEnd: nextEnd } };
+    if (commit) persistCustomAnimations(nextAnims);
+    set({ animations: nextAnims });
+    if (commit) s.showToast(`End ${nextEnd.toFixed(2)}s`);
+  },
+
+  setAnimDuration: (rawDur) => {
+    const s = get();
+    const anim = s.animations[s.currentAnimId];
+    const oldDur = anim.duration;
+    const oldEnd = getPlayEnd(anim);
+    const nextDur = clamp(Math.round(rawDur * 10) / 10, 0.2, 30);
+    s.pushHistory();
+    const nextEnd = Math.abs(oldEnd - oldDur) < 0.01 || oldEnd > nextDur ? nextDur : oldEnd;
+    const nextTime = Math.min(s.time, nextDur);
+    const nextAnim = { ...anim, duration: nextDur, playEnd: nextEnd };
+    const nextAnims = { ...s.animations, [s.currentAnimId]: nextAnim };
+    persistCustomAnimations(nextAnims);
+    set({
+      animations: nextAnims,
+      time: nextTime,
+      bones: s.mode === 'animate' ? applyPoseToBones(s.bones, nextAnim, nextTime, s.easing) : s.bones,
+    });
+    s.showToast(`Dur ${nextDur.toFixed(1)}s`);
+  },
+
+  setSelectedKeys: (selectedKeys) => set({ selectedKeys }),
+
+  toggleSelectKey: (kId) => {
+    const s = get();
+    const exists = s.selectedKeys.includes(kId);
+    set({
+      selectedKeys: exists
+        ? s.selectedKeys.filter((x) => x !== kId)
+        : [...s.selectedKeys, kId],
+    });
+  },
+
+  selectAllKeys: () => {
+    const s = get();
+    const anim = s.animations[s.currentAnimId];
+    const ids = new Set<string>();
+    (['tracks', 'posTracks', 'scaleTracks'] as TrackKey[]).forEach((track) => {
+      Object.entries(anim[track]).forEach(([bid, list]) => {
+        (list as unknown as Array<{ t: number }>).forEach((k) => ids.add(`${bid}|${k.t.toFixed(2)}`));
+      });
+    });
+    set({ selectedKeys: [...ids] });
+    s.showToast(`${ids.size}◆`);
+  },
+
+  recordBoneTrack: (track, boneId, t, payload, silent = false) => {
+    const s = get();
+    const anim = s.animations[s.currentAnimId];
+    const nextAnim = upsertKeyInAnim(anim, track, boneId, t, payload);
+    const nextAnims = { ...s.animations, [s.currentAnimId]: nextAnim };
+    persistCustomAnimations(nextAnims);
+    set({ animations: nextAnims });
+    if (!silent) {
+      const bName = buildBoneMap(s.bones)[boneId]?.name ?? boneId;
+      s.showToast(`${bName} @ ${(Math.round(t * 20) / 20).toFixed(2)}s`);
+    }
+  },
+
+  addPoseKeyForSelected: () => {
+    const s = get();
+    const selSet = new Set(s.selectedBoneIds);
+    const sel = s.bones.filter((b) => selSet.has(b.id));
+    if (!sel.length) return;
+    s.pushHistory();
+    let anim = s.animations[s.currentAnimId];
+    for (const b of sel) {
+      anim = upsertKeyInAnim(anim, 'tracks', b.id, s.time, { v: Math.round(b.rot) });
+      anim = upsertKeyInAnim(anim, 'posTracks', b.id, s.time, { x: Math.round(b.x), y: Math.round(b.y) });
+      anim = upsertKeyInAnim(anim, 'scaleTracks', b.id, s.time, {
+        sx: Math.round(b.scaleX * 100) / 100,
+        sy: Math.round(b.scaleY * 100) / 100,
+      });
+    }
+    const nextAnims = { ...s.animations, [s.currentAnimId]: anim };
+    persistCustomAnimations(nextAnims);
+    set({ animations: nextAnims });
+    s.showToast(`${sel.length} pose @ ${s.time.toFixed(2)}s`);
+  },
+
+  deleteSelectedKeyframes: () => {
+    const s = get();
+    const anim = cloneAnimations({ a: s.animations[s.currentAnimId] }).a;
+    if (!s.selectedKeys.length) {
+      const bid = s.selectedBoneId;
+      if (!bid) return;
+      const pre = makeSnapshot(s);
+      let rm = 0;
+      (['tracks', 'posTracks', 'scaleTracks'] as TrackKey[]).forEach((track) => {
+        const list = anim[track][bid];
+        if (!list) return;
+        const idx = list.findIndex((k) => Math.abs(k.t - s.time) < 0.06);
+        if (idx >= 0) {
+          list.splice(idx, 1);
+          rm++;
+        }
+      });
+      if (rm) {
+        s.pushHistory(pre);
+        const nextAnims = { ...s.animations, [s.currentAnimId]: anim };
+        persistCustomAnimations(nextAnims);
+        set({ animations: nextAnims, bones: applyPoseToBones(s.bones, anim, s.time, s.easing) });
+        s.showToast('Keyframe deleted');
+      }
+      return;
+    }
+
+    s.pushHistory();
+    const selSet = new Set(s.selectedKeys);
+    (['tracks', 'posTracks', 'scaleTracks'] as TrackKey[]).forEach((track) => {
+      Object.keys(anim[track]).forEach((bid) => {
+        anim[track][bid] = anim[track][bid].filter((k) => !selSet.has(`${bid}|${k.t.toFixed(2)}`)) as never;
+      });
+    });
+    const nextAnims = { ...s.animations, [s.currentAnimId]: anim };
+    persistCustomAnimations(nextAnims);
+    set({
+      animations: nextAnims,
+      selectedKeys: [],
+      bones: applyPoseToBones(s.bones, anim, s.time, s.easing),
+    });
+    s.showToast(`Deleted ${selSet.size}◆`);
+  },
+
+  copySelectedKeyframes: (silent = false) => {
+    const s = get();
+    if (!s.selectedKeys.length) {
+      if (!silent) s.showToast('Select keyframe first');
+      return false;
+    }
+    const anim = s.animations[s.currentAnimId];
+    const selSet = new Set(s.selectedKeys);
+    const raw: Array<{ track: TrackKey; boneId: string; t: number; data: ClipboardKeyEntry['data'] }> = [];
+    let minT = Infinity;
+    (['tracks', 'posTracks', 'scaleTracks'] as TrackKey[]).forEach((track) => {
+      Object.entries(anim[track]).forEach(([boneId, list]) => {
+        (list as unknown as Array<{ t: number }>).forEach((k) => {
+          if (selSet.has(`${boneId}|${k.t.toFixed(2)}`)) {
+            if (k.t < minT) minT = k.t;
+            raw.push({ track, boneId, t: k.t, data: JSON.parse(JSON.stringify(k)) });
+          }
+        });
+      });
+    });
+    const entries: ClipboardKeyEntry[] = raw.map((e) => ({
+      track: e.track,
+      boneId: e.boneId,
+      dt: e.t - minT,
+      data: e.data,
+    }));
+    set({ clipboardKeys: entries });
+    if (!silent) s.showToast(`Copied ${s.selectedKeys.length}◆`);
+    return true;
+  },
+
+  cutSelectedKeyframes: () => {
+    const s = get();
+    const count = s.selectedKeys.length;
+    if (!s.copySelectedKeyframes(true)) {
+      s.showToast('Select keyframe first');
+      return;
+    }
+    s.deleteSelectedKeyframes();
+    s.showToast(`Cut ${count}◆`);
+  },
+
+  pasteKeyframesAt: (targetTime, sourceEntries) => {
+    const s = get();
+    const entries = sourceEntries ?? s.clipboardKeys;
+    if (!entries?.length) {
+      s.showToast('Clipboard empty');
+      return;
+    }
+    s.pushHistory();
+    const anim = cloneAnimations({ a: s.animations[s.currentAnimId] }).a;
+    const oldDur = anim.duration;
+    const oldEnd = getPlayEnd(anim);
+    const startT = Math.max(0, Math.round(targetTime * 20) / 20);
+    const maxSpan = Math.max(...entries.map((e) => e.dt));
+    if (startT + maxSpan > anim.duration) {
+      const nextDur = clamp(Math.ceil((startT + maxSpan) * 10) / 10, 0.2, 30);
+      anim.duration = nextDur;
+      if (Math.abs(oldEnd - oldDur) < 0.01) anim.playEnd = nextDur;
+    }
+    const nextSel = new Set<string>();
+    entries.forEach((e) => {
+      if (!anim[e.track][e.boneId]) anim[e.track][e.boneId] = [];
+      const nt = clamp(Math.round((startT + e.dt) * 20) / 20, 0, anim.duration);
+      const list = anim[e.track][e.boneId] as unknown as Array<Record<string, number>>;
+      const exIdx = list.findIndex((k) => Math.abs(k.t - nt) < 0.03);
+      const payload = { ...(JSON.parse(JSON.stringify(e.data)) as Record<string, number>), t: nt };
+      if (exIdx >= 0) list[exIdx] = payload;
+      else {
+        list.push(payload);
+        list.sort((a, b) => a.t - b.t);
+      }
+      nextSel.add(`${e.boneId}|${nt.toFixed(2)}`);
+    });
+    const nextTime = clamp(startT, 0, anim.duration);
+    const nextAnims = { ...s.animations, [s.currentAnimId]: anim };
+    persistCustomAnimations(nextAnims);
+    set({
+      animations: nextAnims,
+      selectedKeys: [...nextSel],
+      time: nextTime,
+      bones: applyPoseToBones(s.bones, anim, nextTime, s.easing),
+    });
+    s.showToast(`Pasted ${nextSel.size}◆ @ ${startT.toFixed(2)}s`);
+  },
+
+  duplicateSelectedKeyframes: () => {
+    const s = get();
+    if (!s.selectedKeys.length) {
+      s.showToast('Select keyframe first');
+      return;
+    }
+    const anim = s.animations[s.currentAnimId];
+    const selSet = new Set(s.selectedKeys);
+    const raw: Array<{ track: TrackKey; boneId: string; t: number; data: ClipboardKeyEntry['data'] }> = [];
+    let minT = Infinity;
+    let maxT = -Infinity;
+    (['tracks', 'posTracks', 'scaleTracks'] as TrackKey[]).forEach((track) => {
+      Object.entries(anim[track]).forEach(([boneId, list]) => {
+        (list as unknown as Array<{ t: number }>).forEach((k) => {
+          if (selSet.has(`${boneId}|${k.t.toFixed(2)}`)) {
+            if (k.t < minT) minT = k.t;
+            if (k.t > maxT) maxT = k.t;
+            raw.push({ track, boneId, t: k.t, data: JSON.parse(JSON.stringify(k)) });
+          }
+        });
+      });
+    });
+    const entries: ClipboardKeyEntry[] = raw.map((e) => ({
+      track: e.track,
+      boneId: e.boneId,
+      dt: e.t - minT,
+      data: e.data,
+    }));
+    const targetStart = Math.min(30, Math.round((s.selectedKeys.length > 1 ? maxT + 0.15 : minT + 0.2) * 20) / 20);
+    s.pasteKeyframesAt(targetStart, entries);
+    s.showToast(`Duplicated ${entries.length ? get().selectedKeys.length : 0}◆`);
+  },
+
+  setAnimLive: (anim, selectedKeys) => {
+    const s = get();
+    set({
+      animations: { ...s.animations, [s.currentAnimId]: anim },
+      selectedKeys,
+      bones: applyPoseToBones(s.bones, anim, s.time, s.easing),
+    });
+  },
+}));
