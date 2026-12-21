@@ -1,7 +1,6 @@
 import { useState } from 'react';
-import { buildBoneMap, solveParentIKDeg } from '../engine/hierarchy';
+import { buildBoneMap } from '../engine/hierarchy';
 import { clamp } from '../engine/math';
-import { runtimeRefs } from '../engine/runtimeRefs';
 import { useEditorStore } from '../store/useEditorStore';
 
 type NumProp = 'posX' | 'posY' | 'rot' | 'z' | 'scaleX' | 'scaleY' | 'scaleZ' | 'boneLen';
@@ -21,8 +20,6 @@ interface FieldDef {
 export function InspectorPanel() {
   const bones = useEditorStore((s) => s.bones);
   const selectedBoneId = useEditorStore((s) => s.selectedBoneId);
-  const selectedBoneIds = useEditorStore((s) => s.selectedBoneIds);
-  const ikLock = useEditorStore((s) => s.ikLock);
   const time = useEditorStore((s) => s.time);
   const [editing, setEditing] = useState<{ prop: NumProp; text: string } | null>(null);
 
@@ -37,12 +34,9 @@ export function InspectorPanel() {
   const bMap = buildBoneMap(bones);
   const b = selectedBoneId ? bMap[selectedBoneId] : null;
   const p = b?.parent ? bMap[b.parent] : null;
-  const useIK = !!b && selectedBoneIds.length === 1 && ikLock && !!p;
-  const pw = p ? runtimeRefs.lastWorld[p.id] : undefined;
-  const bw = b ? runtimeRefs.lastWorld[b.id] : undefined;
 
-  const dx = b ? (useIK && pw && bw ? Math.round((bw.x - pw.x) / pw.vpScale) : Math.round(b.x)) : 0;
-  const dy = b ? (useIK && pw && bw ? Math.round((bw.y - pw.y) / pw.vpScale) : Math.round(b.y)) : 0;
+  const dx = b ? Math.round(b.x) : 0;
+  const dy = b ? Math.round(b.y) : 0;
   const sz = b ? (b.scaleX + b.scaleY) / 2 : 1;
   const curLen = b ? Math.round(b.length || 0) : 0;
   const defLen = b ? Math.round(b.restLength ?? curLen) : 0;
@@ -53,45 +47,15 @@ export function InspectorPanel() {
     if (!cur || Number.isNaN(val)) return;
 
     if (prop === 'posX' || prop === 'posY') {
-      const parentW = cur.parent ? runtimeRefs.lastWorld[cur.parent] : undefined;
-      const boneW = runtimeRefs.lastWorld[cur.id];
-      if (s.selectedBoneIds.length === 1 && s.ikLock && parentW && boneW && cur.parent) {
-        const curDX = (boneW.x - parentW.x) / parentW.vpScale;
-        const curDY = (boneW.y - parentW.y) / parentW.vpScale;
-        const tdx = prop === 'posX' ? val : curDX;
-        const tdy = prop === 'posY' ? val : curDY;
-        const deg = solveParentIKDeg(
-          cur,
-          parentW.x + tdx * parentW.vpScale,
-          parentW.y + tdy * parentW.vpScale,
-          parentW.x,
-          parentW.y,
-          parentW.parentAngle || 0,
-          parentW.sx,
-          parentW.sy,
-        );
-        if (deg !== null) {
-          const pid = cur.parent;
-          setBonesLive(
-            s.bones.map((bn) =>
-              bn.id === pid ? (s.mode === 'rig' ? { ...bn, rot: deg, restRot: deg } : { ...bn, rot: deg }) : bn,
-            ),
-          );
-          if (commit && s.mode === 'animate' && s.recording) {
-            recordBoneTrack('tracks', pid, s.time, { v: deg });
-          }
-        }
-      } else {
-        const nx = prop === 'posX' ? val : cur.x;
-        const ny = prop === 'posY' ? val : cur.y;
-        setBonesLive(
-          s.bones.map((bn) =>
-            bn.id === cur.id ? (s.mode === 'rig' ? { ...bn, x: nx, y: ny, restX: nx, restY: ny } : { ...bn, x: nx, y: ny }) : bn,
-          ),
-        );
-        if (commit && s.mode === 'animate' && s.recording) {
-          recordBoneTrack('posTracks', cur.id, s.time, { x: Math.round(nx), y: Math.round(ny) });
-        }
+      const nx = prop === 'posX' ? val : cur.x;
+      const ny = prop === 'posY' ? val : cur.y;
+      setBonesLive(
+        s.bones.map((bn) =>
+          bn.id === cur.id ? (s.mode === 'rig' ? { ...bn, x: nx, y: ny, restX: nx, restY: ny } : { ...bn, x: nx, y: ny }) : bn,
+        ),
+      );
+      if (commit && s.mode === 'animate' && s.recording) {
+        recordBoneTrack('posTracks', cur.id, s.time, { x: Math.round(nx), y: Math.round(ny) });
       }
     } else if (prop === 'rot') {
       setBonesLive(
@@ -185,11 +149,7 @@ export function InspectorPanel() {
   const keyPos = () => {
     if (!b) return;
     pushHistory();
-    if (ikLock && b.parent && bMap[b.parent]) {
-      recordBoneTrack('tracks', b.parent, time, { v: Math.round(bMap[b.parent].rot) });
-    } else {
-      recordBoneTrack('posTracks', b.id, time, { x: Math.round(b.x), y: Math.round(b.y) });
-    }
+    recordBoneTrack('posTracks', b.id, time, { x: Math.round(b.x), y: Math.round(b.y) });
   };
 
   const keyRot = () => {
@@ -309,7 +269,7 @@ export function InspectorPanel() {
               type="button"
               className="btn btn-danger-text"
               disabled={!b}
-              onClick={() => deleteBoneSubtree(selectedBoneIds)}
+              onClick={() => deleteBoneSubtree(useEditorStore.getState().selectedBoneIds)}
             >
               Hapus
             </button>

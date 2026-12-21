@@ -174,15 +174,11 @@ export interface DrawCharacterOpts {
   selectedIds?: string[];
   primaryId?: string | null;
   activeTool?: ViewportTool;
-  ikLock?: boolean;
   chainParentId?: string | null;
   parentSourceId?: string | null;
   parentHoverId?: string | null;
   hoverHandle?: string | null;
   dragHandle?: string | null;
-  dragIkMode?: boolean;
-  dragTargetX?: number;
-  dragTargetY?: number;
   dragAccumDeg?: number;
   drawGizmoFlag?: boolean;
 }
@@ -205,15 +201,11 @@ export function drawCharacter(
     selectedIds = [],
     primaryId = null,
     activeTool = 'transform',
-    ikLock = true,
     chainParentId = null,
     parentSourceId = null,
     parentHoverId = null,
     hoverHandle = null,
     dragHandle = null,
-    dragIkMode = false,
-    dragTargetX = 0,
-    dragTargetY = 0,
     dragAccumDeg = 0,
     drawGizmoFlag = false,
   } = opts;
@@ -354,45 +346,10 @@ export function drawCharacter(
       const isMulti = anchor.isMulti;
       const g = getGizmoGeom(b, anchor, isMulti);
       const ah = dragHandle || hoverHandle;
-      const bMap = buildBoneMap(bones);
-      const useIK = !isMulti && ikLock && !!b.parent && !!world[b.parent];
       ctx.save();
 
       if (activeTool === 'transform') {
-        if (useIK && b.parent) {
-          const par = bMap[b.parent];
-          const pw = world[b.parent];
-          const len = Math.hypot(b.x * pw.sx, b.y * pw.sy);
-          ctx.beginPath();
-          ctx.arc(pw.x, pw.y, len, 0, Math.PI * 2);
-          ctx.setLineDash([5, 4]);
-          ctx.strokeStyle = 'rgba(59,130,246,0.72)';
-          ctx.lineWidth = 1.6;
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.beginPath();
-          ctx.moveTo(pw.x, pw.y);
-          ctx.lineTo(g.ox, g.oy);
-          ctx.strokeStyle = 'rgba(59,130,246,0.85)';
-          ctx.lineWidth = 2.4;
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.arc(pw.x, pw.y, 9, 0, Math.PI * 2);
-          ctx.strokeStyle = '#3b82f6';
-          ctx.lineWidth = 2;
-          ctx.stroke();
-          if (dragIkMode) {
-            ctx.beginPath();
-            ctx.setLineDash([3, 3]);
-            ctx.moveTo(pw.x, pw.y);
-            ctx.lineTo(dragTargetX, dragTargetY);
-            ctx.strokeStyle = 'rgba(245,158,11,0.85)';
-            ctx.lineWidth = 1.5;
-            ctx.stroke();
-            ctx.setLineDash([]);
-          }
-          drawTag(ctx, `IK: ${par.name} (${Math.round(par.rot)}° · R=${Math.round(len / pw.vpScale)})`, pw.x, pw.y - len - 14, '#1d4ed8');
-        } else if (isMulti) {
+        if (isMulti) {
           drawTag(ctx, `${selSet.size} bones`, g.ox, g.oy - 82, '#2563eb');
         }
         ctx.beginPath(); ctx.moveTo(g.ox, g.oy); ctx.lineTo(g.txEnd.x, g.txEnd.y); ctx.strokeStyle = AXIS_X; ctx.lineWidth = ah === 'tx' || ah === 'txy' ? 4 : 2.8; ctx.stroke();

@@ -128,24 +128,6 @@ export function computeWorldTransforms(
   return world;
 }
 
-export function solveParentIKDeg(
-  childBone: Bone,
-  targetX: number,
-  targetY: number,
-  parentX: number,
-  parentY: number,
-  parentBaseAngle: number,
-  parentSX: number,
-  parentSY: number,
-): number | null {
-  if (Math.hypot(targetX - parentX, targetY - parentY) < 1) return null;
-  const restOff = Math.atan2(childBone.y * parentSY, childBone.x * parentSX);
-  let deg = ((Math.atan2(targetY - parentY, targetX - parentX) - restOff - parentBaseAngle) * 180) / Math.PI;
-  while (deg > 180) deg -= 360;
-  while (deg < -180) deg += 360;
-  return Math.round(deg);
-}
-
 export function getBoneTip(b: Bone, t: WorldTransform): { x: number; y: number } {
   const ta = b.tipAngle ?? Math.PI / 2;
   const a = t.angle + ta;

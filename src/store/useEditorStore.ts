@@ -195,7 +195,6 @@ export interface EditorState {
   panX: number;
   panY: number;
   zoom: number;
-  ikLock: boolean;
   showBones: boolean;
   showGizmo: boolean;
   showOnion: boolean;
@@ -217,7 +216,7 @@ export interface EditorState {
   setLastFocusPane: (pane: FocusPane) => void;
   setPanZoom: (panX: number, panY: number, zoom: number) => void;
   resetView: () => void;
-  toggleFlag: (key: 'ikLock' | 'showBones' | 'showGizmo' | 'showOnion' | 'recording' | 'loop' | 'manualSliceMode') => void;
+  toggleFlag: (key: 'showBones' | 'showGizmo' | 'showOnion' | 'recording' | 'loop' | 'manualSliceMode') => void;
   setBoneCtxMenu: (menu: BoneContextMenuState | null) => void;
   setKeyCtxMenu: (menu: KeyContextMenuState | null) => void;
   closeMenus: () => void;
@@ -333,7 +332,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   panX: 0,
   panY: 0,
   zoom: 1.0,
-  ikLock: true,
   showBones: true,
   showGizmo: true,
   showOnion: false,
