@@ -203,6 +203,7 @@ export interface EditorState {
   boneCtxMenu: BoneContextMenuState | null;
   keyCtxMenu: KeyContextMenuState | null;
   newAnimModalOpen: boolean;
+  mocapModalOpen: boolean;
   toast: string;
 
   historyUndo: HistorySnapshot[];
@@ -222,6 +223,7 @@ export interface EditorState {
   setKeyCtxMenu: (menu: KeyContextMenuState | null) => void;
   closeMenus: () => void;
   setNewAnimModalOpen: (open: boolean) => void;
+  setMocapModalOpen: (open: boolean) => void;
 
   captureSnap: () => HistorySnapshot;
   pushHistory: (preSnap?: HistorySnapshot) => void;
@@ -277,6 +279,8 @@ export interface EditorState {
   // Timeline & Animation
   selectAnimation: (id: string) => void;
   createAnimation: (name: string, duration: number) => void;
+  importMocapAnimation: (clip: AnimationClip, detail?: string) => void;
+  replaceAnimationClip: (id: string, clip: AnimationClip, toastMsg?: string) => void;
   deleteAnimation: (id: string) => void;
   setTime: (t: number, stopPlaying?: boolean) => void;
   setPlaying: (playing: boolean) => void;
@@ -341,6 +345,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   boneCtxMenu: null,
   keyCtxMenu: null,
   newAnimModalOpen: false,
+  mocapModalOpen: false,
   toast: '',
 
   historyUndo: [],
@@ -408,6 +413,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setKeyCtxMenu: (keyCtxMenu) => set({ keyCtxMenu, boneCtxMenu: null }),
   closeMenus: () => set({ boneCtxMenu: null, keyCtxMenu: null }),
   setNewAnimModalOpen: (newAnimModalOpen) => set({ newAnimModalOpen }),
+  setMocapModalOpen: (mocapModalOpen) => set({ mocapModalOpen }),
 
   captureSnap: () => makeSnapshot(get()),
 
@@ -988,6 +994,53 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       bones: applyPoseToBones(s.bones, nextAnims[id], 0, s.easing),
     });
     s.showToast(`Created "${name}" (${dur.toFixed(1)}s)`);
+  },
+
+  importMocapAnimation: (clip, detail) => {
+    const name = clip.name.trim() || 'Mocap';
+    const s = get();
+    const dur = clamp(Math.round(clip.duration * 20) / 20, 0.2, 30);
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'mocap';
+    let id = slug;
+    let idx = 2;
+    while (s.animations[id]) id = `${slug}_${idx++}`;
+    s.pushHistory();
+    const nextClip: AnimationClip = {
+      ...clip,
+      name,
+      duration: dur,
+      playEnd: clamp(clip.playEnd ?? dur, 0.1, dur),
+    };
+    const nextAnims: Record<string, AnimationClip> = {
+      ...s.animations,
+      [id]: nextClip,
+    };
+    persistCustomAnimations(nextAnims);
+    set({
+      animations: nextAnims,
+      currentAnimId: id,
+      selectedKeys: [],
+      time: 0,
+      playing: false,
+      mode: 'animate',
+      mocapModalOpen: false,
+      bones: applyPoseToBones(s.bones, nextClip, 0, s.easing),
+    });
+    s.showToast(detail ? `Mocap "${name}" (${detail})` : `Mocap "${name}" (${dur.toFixed(1)}s)`);
+  },
+
+  replaceAnimationClip: (id, clip, toastMsg) => {
+    const s = get();
+    if (!s.animations[id]) return;
+    s.pushHistory();
+    const nextAnims = { ...s.animations, [id]: clip };
+    persistCustomAnimations(nextAnims);
+    const isCur = s.currentAnimId === id;
+    set({
+      animations: nextAnims,
+      bones: isCur && s.mode === 'animate' ? applyPoseToBones(s.bones, clip, s.time, s.easing) : s.bones,
+    });
+    if (toastMsg) s.showToast(toastMsg);
   },
 
   deleteAnimation: (id) => {

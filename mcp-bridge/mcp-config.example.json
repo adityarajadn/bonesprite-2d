@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "bonesprite-2d": {
+      "command": "node",
+      "args": [
+        "C:/PATH/TO/bonesprite-2d/mcp-bridge/index.mjs"
+      ],
+      "env": {
+        "BONESPRITE_PORT": "8787"
+      }
+    }
+  }
+}

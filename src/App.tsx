@@ -4,16 +4,22 @@ import { ExportView } from './components/ExportView';
 import { Header } from './components/Header';
 import { HierarchyPanel } from './components/HierarchyPanel';
 import { InspectorPanel } from './components/InspectorPanel';
+import { MocapModal } from './components/MocapModal';
 import { NewAnimModal } from './components/NewAnimModal';
 import { SpriteEditorView } from './components/SpriteEditorView';
 import { TimelinePanel } from './components/TimelinePanel';
 import { Toast } from './components/Toast';
 import { Viewport2D } from './components/Viewport2D';
 import { getPlayEnd } from './engine/math';
+import { initMcpAutoConnect } from './engine/mcpBridge';
 import { useEditorStore } from './store/useEditorStore';
 
 export function App() {
   const mode = useEditorStore((s) => s.mode);
+
+  useEffect(() => {
+    initMcpAutoConnect();
+  }, []);
 
   // 60fps animation playback loop
   useEffect(() => {
@@ -56,6 +62,7 @@ export function App() {
       if (e.key === 'Escape') {
         s.closeMenus();
         s.setNewAnimModalOpen(false);
+        s.setMocapModalOpen(false);
         s.setChainParentId(null);
         s.setParentSourceId(null);
         s.setParentHoverId(null);
@@ -147,6 +154,7 @@ export function App() {
 
       <ContextMenus />
       <NewAnimModal />
+      <MocapModal />
       <Toast />
     </div>
   );

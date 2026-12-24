@@ -1,12 +1,13 @@
 import { useEffect, useRef } from 'react';
 import {
   buildBoneMap,
+  getAncestorChain,
   getBoneTip,
   getGizmoGeom,
   getSelectionAnchor,
   getTopSelectedBones,
   isDescendant,
-  solveParentIKDeg,
+  solveChainIK,
 } from '../engine/hierarchy';
 import { clamp, computePoseForTime, getPlayEnd, normalizeDeg, snapAngle, snapOrthogonal } from '../engine/math';
 import {
@@ -19,7 +20,7 @@ import {
 } from '../engine/renderer';
 import { runtimeRefs } from '../engine/runtimeRefs';
 import { useEditorStore } from '../store/useEditorStore';
-import type { Bone, HistorySnapshot, ViewportTool } from '../types/editor';
+import type { Bone, HistorySnapshot, ViewportTool, WorldTransform } from '../types/editor';
 
 interface DragItem {
   boneId: string;
@@ -39,16 +40,15 @@ interface ActiveDrag {
   isMulti: boolean;
   ikMode: boolean;
   preSnap: HistorySnapshot;
+  startBones: Bone[];
+  startWorld: Record<string, WorldTransform>;
+  vpScale: number;
+  ikChainIds: string[];
   items: DragItem[];
   startPX: number;
   startPY: number;
   startWorldX: number;
   startWorldY: number;
-  parentX: number;
-  parentY: number;
-  parentBaseAngle: number;
-  parentSX: number;
-  parentSY: number;
   ox: number;
   oy: number;
   ux: { x: number; y: number };
@@ -120,8 +120,12 @@ export function Viewport2D() {
   if (primaryBone && selectedBoneIds.length === 1) {
     if (activeTool === 'transform') {
       const p = primaryBone.parent ? bMap[primaryBone.parent] : null;
-      if (ikLock && p) badgeVal = `IK→${p.name}`;
-      else badgeVal = `X:${Math.round(primaryBone.x)} Y:${Math.round(primaryBone.y)}`;
+      if (ikLock && p) {
+        const chain = getAncestorChain(bones, primaryBone.id);
+        badgeVal = `IK→${chain[0]?.name ?? p.name}`;
+      } else {
+        badgeVal = `X:${Math.round(primaryBone.x)} Y:${Math.round(primaryBone.y)}`;
+      }
     } else if (activeTool === 'scale') {
       badgeVal = `${primaryBone.scaleX.toFixed(2)}×${primaryBone.scaleY.toFixed(2)}`;
     } else {
@@ -149,7 +153,7 @@ export function Viewport2D() {
     const cy = h * 0.59 + s.panY;
     runtimeRefs.lastVP = { cx, cy };
 
-    ctx.strokeStyle = 'rgba(148,163,184,0.26)';
+    ctx.strokeStyle = 'rgba(141, 150, 169, 0.22)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, cy + 92 * s.zoom);
@@ -343,26 +347,38 @@ export function Viewport2D() {
       if (d.ikMode) {
         d.targetX = d.startWorldX + sdx;
         d.targetY = d.startWorldY + sdy;
-        const child = buildBoneMap(s.bones)[d.boneId];
-        if (child?.parent) {
-          const deg = solveParentIKDeg(
-            child,
-            d.targetX,
-            d.targetY,
-            d.parentX,
-            d.parentY,
-            d.parentBaseAngle,
-            d.parentSX,
-            d.parentSY,
+        const res = solveChainIK(
+          d.startBones,
+          d.startWorld,
+          d.boneId,
+          d.targetX,
+          d.targetY,
+          d.vpScale,
+          0.25,
+        );
+        if (res) {
+          d.ikChainIds = res.chainIds;
+          s.setBonesLive(
+            d.startBones.map((bn) => {
+              const nextRot = res.rotations[bn.id];
+              const isRoot = bn.id === res.rootId;
+              if (!isRoot && nextRot === undefined) return bn;
+              const patch: Partial<Bone> = {};
+              if (isRoot) {
+                patch.x = res.rootX;
+                patch.y = res.rootY;
+                if (s.mode === 'rig') {
+                  patch.restX = res.rootX;
+                  patch.restY = res.rootY;
+                }
+              }
+              if (nextRot !== undefined) {
+                patch.rot = nextRot;
+                if (s.mode === 'rig') patch.restRot = nextRot;
+              }
+              return { ...bn, ...patch };
+            }),
           );
-          if (deg !== null) {
-            const pid = child.parent;
-            s.setBonesLive(
-              s.bones.map((bn) =>
-                bn.id === pid ? (s.mode === 'rig' ? { ...bn, rot: deg, restRot: deg } : { ...bn, rot: deg }) : bn,
-              ),
-            );
-          }
         }
       } else {
         s.setBonesLive(
@@ -464,15 +480,12 @@ export function Viewport2D() {
         drawNow();
       }
     };
-    const mq = window.matchMedia('(prefers-color-scheme: light)');
-    mq.addEventListener('change', onResize);
     window.addEventListener('resize', onResize);
     window.addEventListener('keydown', onKeyChange);
     window.addEventListener('keyup', onKeyChange);
     window.addEventListener('blur', onBlur);
     return () => {
       unsub();
-      mq.removeEventListener('change', onResize);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKeyChange);
       window.removeEventListener('keyup', onKeyChange);
@@ -598,16 +611,15 @@ export function Viewport2D() {
         isMulti: false,
         ikMode: false,
         preSnap: s.captureSnap(),
+        startBones: s.bones,
+        startWorld: world,
+        vpScale: s.zoom,
+        ikChainIds: [],
         items: [],
         startPX: px,
         startPY: py,
         startWorldX: 0,
         startWorldY: 0,
-        parentX: 0,
-        parentY: 0,
-        parentBaseAngle: 0,
-        parentSX: 1,
-        parentSY: 1,
         ox: t.x,
         oy: t.y,
         ux: { x: 1, y: 0 },
@@ -652,23 +664,22 @@ export function Viewport2D() {
           parentSY: tw.parentSY || 1,
         };
       });
-      const pw = !anchor.isMulti && anchor.bone.parent ? world[anchor.bone.parent] : null;
+      const chainIds = useIK ? getAncestorChain(s.bones, anchor.bone.id).map((cb) => cb.id) : [];
       dragRef.current = {
         handle,
         boneId: anchor.bone.id,
         isMulti: anchor.isMulti,
         ikMode: useIK,
         preSnap: s.captureSnap(),
+        startBones: s.bones.map((bn) => ({ ...bn })),
+        startWorld: { ...world },
+        vpScale: s.zoom,
+        ikChainIds: chainIds,
         items,
         startPX: px,
         startPY: py,
         startWorldX: anchor.x,
         startWorldY: anchor.y,
-        parentX: pw ? pw.x : 0,
-        parentY: pw ? pw.y : 0,
-        parentBaseAngle: pw ? (pw.parentAngle || 0) : 0,
-        parentSX: pw ? pw.sx : 1,
-        parentSY: pw ? pw.sy : 1,
         ox: g.ox,
         oy: g.oy,
         ux: g.ux,
@@ -842,8 +853,27 @@ export function Viewport2D() {
         }
       } else if (s.mode === 'animate' && s.recording) {
         if (d.ikMode) {
-          const parId = map[d.boneId]?.parent;
-          if (parId && map[parId]) s.recordBoneTrack('tracks', parId, s.time, { v: Math.round(map[parId].rot) }, false);
+          const startMap = buildBoneMap(d.startBones);
+          const rootId = d.ikChainIds[0];
+          let keyed = 0;
+          if (rootId && map[rootId] && startMap[rootId]) {
+            const rb = map[rootId];
+            const sb = startMap[rootId];
+            if (Math.round(rb.x) !== Math.round(sb.x) || Math.round(rb.y) !== Math.round(sb.y)) {
+              s.recordBoneTrack('posTracks', rootId, s.time, { x: Math.round(rb.x), y: Math.round(rb.y) }, true);
+              keyed++;
+            }
+          }
+          for (const cid of d.ikChainIds) {
+            if (cid === d.boneId) continue;
+            const b = map[cid];
+            const sb = startMap[cid];
+            if (b && sb && Math.round(b.rot) !== Math.round(sb.rot)) {
+              s.recordBoneTrack('tracks', cid, s.time, { v: Math.round(b.rot) }, true);
+              keyed++;
+            }
+          }
+          if (keyed > 0) s.showToast(`IK keyed ${keyed} @ ${s.time.toFixed(2)}s`);
         } else {
           for (const it of d.items) {
             const b = map[it.boneId];

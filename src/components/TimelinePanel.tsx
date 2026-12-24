@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { Video } from 'lucide-react';
 import { BUILTIN_ANIM_IDS, cloneAnimations } from '../data/defaults';
 import { getOrderedBones } from '../engine/hierarchy';
 import { clamp, getPlayEnd } from '../engine/math';
 import { useEditorStore } from '../store/useEditorStore';
+import { McpPopover } from './McpPopover';
 import { ALL_TRACK_KEYS, type AnimationClip } from '../types/editor';
 
 export function TimelinePanel() {
@@ -29,6 +31,7 @@ export function TimelinePanel() {
   const selectAnimation = useEditorStore((s) => s.selectAnimation);
   const deleteAnimation = useEditorStore((s) => s.deleteAnimation);
   const setNewAnimModalOpen = useEditorStore((s) => s.setNewAnimModalOpen);
+  const setMocapModalOpen = useEditorStore((s) => s.setMocapModalOpen);
   const setSingleBone = useEditorStore((s) => s.setSingleBone);
   const toggleSelectKey = useEditorStore((s) => s.toggleSelectKey);
   const setSelectedKeys = useEditorStore((s) => s.setSelectedKeys);
@@ -360,6 +363,17 @@ export function TimelinePanel() {
           <button type="button" className="btn" style={{ color: 'var(--muted-foreground)' }} onClick={deleteSelectedKeyframes}>
             Hapus Key
           </button>
+          <button
+            id="mocapBtn"
+            type="button"
+            className="btn"
+            style={{ color: 'var(--primary)', fontWeight: 600 }}
+            onClick={() => setMocapModalOpen(true)}
+            title="Video Mocap (Demo Robot)"
+          >
+            <Video size={13} /> Mocap
+          </button>
+          <McpPopover />
           {selectedKeys.length > 0 && <span className="badge-count">{selectedKeys.length}◆</span>}
         </div>
 

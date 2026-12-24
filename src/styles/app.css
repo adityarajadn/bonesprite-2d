@@ -244,11 +244,12 @@ input[type='number'] {
 }
 
 .checker-bg {
+  background-color: #0e1118;
   background-image:
-    linear-gradient(45deg, rgba(128, 128, 128, 0.13) 25%, transparent 25%),
-    linear-gradient(-45deg, rgba(128, 128, 128, 0.13) 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, rgba(128, 128, 128, 0.13) 75%),
-    linear-gradient(-45deg, transparent 75%, rgba(128, 128, 128, 0.13) 75%);
+    linear-gradient(45deg, rgba(255, 255, 255, 0.035) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(255, 255, 255, 0.035) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, 0.035) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, 0.035) 75%);
   background-size: 16px 16px;
   background-position: 0 0, 0 8px, 8px -8px, -8px 0;
 }
@@ -1196,6 +1197,149 @@ input[type='number'] {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.modal-card-wide {
+  max-width: 760px;
+}
+
+.mocap-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--content);
+  border: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.mocap-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(240px, 1fr);
+  gap: 14px;
+}
+
+@media (max-width: 680px) {
+  .mocap-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mocap-preview-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mocap-canvas-wrap {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: #090d16;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mocap-drop-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 20px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border);
+  color: var(--muted-foreground);
+  background: rgba(255, 255, 255, 0.02);
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.mocap-drop-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.mocap-preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mocap-controls-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mocap-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mocap-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.mocap-check input {
+  accent-color: var(--primary);
+}
+
+.mocap-status {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--content);
+  border: 1px solid var(--border);
+  font-size: 11px;
+}
+
+.mocap-progress-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.mocap-progress-fill {
+  height: 100%;
+  background: var(--primary);
+  transition: width 0.12s linear;
+}
+
+.mcp-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.mcp-popover {
+  width: 288px;
+  padding: 0;
+  overflow: hidden;
+}
+
+.mcp-pop-body {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
 }
 
 .toast-float {

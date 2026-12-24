@@ -146,6 +146,165 @@ export function solveParentIKDeg(
   return Math.round(deg);
 }
 
+/** Returns bones ordered from root ancestor down to targetId (inclusive). */
+export function getAncestorChain(bones: Bone[], targetId: string): Bone[] {
+  const map = buildBoneMap(bones);
+  const chain: Bone[] = [];
+  const seen = new Set<string>();
+  let cur: Bone | undefined = map[targetId];
+  while (cur && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    chain.push(cur);
+    cur = cur.parent ? map[cur.parent] : undefined;
+  }
+  chain.reverse();
+  return chain;
+}
+
+export interface ChainIKResult {
+  chainIds: string[];
+  rootId: string;
+  rootX: number;
+  rootY: number;
+  rotations: Record<string, number>;
+}
+
+/**
+ * Full-chain coupled FABRIK solver with soft root follow-through.
+ * Pulling a leaf bone (e.g. Shin_L) rotates all ancestors up to Root (Pelvis)
+ * and shifts Root subtly inside reach (or tautly beyond reach), so every
+ * connected limb across the skeleton reacts together while keeping bone lengths rigid.
+ */
+export function solveChainIK(
+  startBones: Bone[],
+  startWorld: Record<string, WorldTransform>,
+  draggedBoneId: string,
+  targetX: number,
+  targetY: number,
+  vpScale: number,
+  rootFollow = 0.25,
+): ChainIKResult | null {
+  const chain = getAncestorChain(startBones, draggedBoneId);
+  if (chain.length < 2) return null;
+  for (const b of chain) {
+    if (!startWorld[b.id]) return null;
+  }
+
+  const m = chain.length - 1;
+  const P = chain.map((b) => ({ x: startWorld[b.id].x, y: startWorld[b.id].y }));
+  const startRoot = { x: P[0].x, y: P[0].y };
+  const lengths: number[] = [];
+  let totalLen = 0;
+  for (let i = 0; i < m; i++) {
+    const len = Math.hypot(P[i + 1].x - P[i].x, P[i + 1].y - P[i].y);
+    lengths.push(len);
+    totalLen += len;
+  }
+  if (totalLen < 1) return null;
+
+  const constrainDist = (
+    anchor: { x: number; y: number },
+    mover: { x: number; y: number },
+    len: number,
+  ) => {
+    const dx = mover.x - anchor.x;
+    const dy = mover.y - anchor.y;
+    const d = Math.hypot(dx, dy);
+    if (d < 0.0001) return { x: anchor.x + len, y: anchor.y };
+    const s = len / d;
+    return { x: anchor.x + dx * s, y: anchor.y + dy * s };
+  };
+
+  const backwardPass = () => {
+    P[m] = { x: targetX, y: targetY };
+    for (let i = m - 1; i >= 0; i--) {
+      P[i] = constrainDist(P[i + 1], P[i], lengths[i]);
+    }
+  };
+
+  const forwardPass = (rootAnchor: { x: number; y: number }) => {
+    P[0] = { x: rootAnchor.x, y: rootAnchor.y };
+    for (let i = 0; i < m; i++) {
+      P[i + 1] = constrainDist(P[i], P[i + 1], lengths[i]);
+    }
+  };
+
+  const targetDist = Math.hypot(targetX - startRoot.x, targetY - startRoot.y);
+  if (targetDist >= totalLen - 0.01) {
+    // Beyond max reach: pull the whole chain including Root tautly to target.
+    backwardPass();
+  } else {
+    // Within reach: solve natural joint bend first, then pull Root softly so the whole body reacts.
+    for (let iter = 0; iter < 3; iter++) {
+      backwardPass();
+      forwardPass(startRoot);
+    }
+    if (rootFollow > 0.001) {
+      backwardPass();
+      const freeRoot = { x: P[0].x, y: P[0].y };
+      const blendedRoot = {
+        x: startRoot.x + (freeRoot.x - startRoot.x) * rootFollow,
+        y: startRoot.y + (freeRoot.y - startRoot.y) * rootFollow,
+      };
+      if (Math.hypot(targetX - blendedRoot.x, targetY - blendedRoot.y) >= totalLen - 0.01) {
+        backwardPass();
+      } else {
+        for (let iter = 0; iter < 4; iter++) {
+          backwardPass();
+          forwardPass(blendedRoot);
+        }
+        // Keep cursor contact crisp while respecting rigid lengths from root.
+        P[0] = blendedRoot;
+      }
+    }
+  }
+
+  const rootBone = chain[0];
+  const rootParentWorld = rootBone.parent ? startWorld[rootBone.parent] : undefined;
+  const rootBaseAngle = startWorld[rootBone.id].parentAngle || 0;
+  const rootDX = P[0].x - startRoot.x;
+  const rootDY = P[0].y - startRoot.y;
+  let rootX = rootBone.x;
+  let rootY = rootBone.y;
+  if (rootParentWorld) {
+    const cos = Math.cos(-rootBaseAngle);
+    const sin = Math.sin(-rootBaseAngle);
+    rootX = Math.round(rootBone.x + (rootDX * cos - rootDY * sin) / rootParentWorld.sx);
+    rootY = Math.round(rootBone.y + (rootDX * sin + rootDY * cos) / rootParentWorld.sy);
+  } else {
+    rootX = Math.round(rootBone.x + rootDX / Math.max(0.05, vpScale));
+    rootY = Math.round(rootBone.y + rootDY / Math.max(0.05, vpScale));
+  }
+
+  const rotations: Record<string, number> = {};
+  let curBaseAngle = rootBaseAngle;
+  for (let i = 0; i < m; i++) {
+    const b = chain[i];
+    const child = chain[i + 1];
+    const deg = solveParentIKDeg(
+      child,
+      P[i + 1].x,
+      P[i + 1].y,
+      P[i].x,
+      P[i].y,
+      curBaseAngle,
+      b.scaleX * vpScale,
+      b.scaleY * vpScale,
+    );
+    const finalDeg = deg ?? b.rot;
+    rotations[b.id] = finalDeg;
+    curBaseAngle += (finalDeg * Math.PI) / 180;
+  }
+
+  return {
+    chainIds: chain.map((b) => b.id),
+    rootId: rootBone.id,
+    rootX,
+    rootY,
+    rotations,
+  };
+}
+
 export function getBoneTip(b: Bone, t: WorldTransform): { x: number; y: number } {
   const ta = b.tipAngle ?? Math.PI / 2;
   const a = t.angle + ta;

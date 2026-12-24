@@ -12,6 +12,7 @@ import { drawBuiltinPart, drawRoundRect } from './demoArt';
 import {
   buildBoneMap,
   computeWorldTransforms,
+  getAncestorChain,
   getBoneTip,
   getGizmoGeom,
   getSelectionAnchor,
@@ -354,46 +355,68 @@ export function drawCharacter(
       const isMulti = anchor.isMulti;
       const g = getGizmoGeom(b, anchor, isMulti);
       const ah = dragHandle || hoverHandle;
-      const bMap = buildBoneMap(bones);
       const useIK = !isMulti && ikLock && !!b.parent && !!world[b.parent];
       ctx.save();
 
       if (activeTool === 'transform') {
         if (useIK && b.parent) {
-          const par = bMap[b.parent];
-          const pw = world[b.parent];
-          const len = Math.hypot(b.x * pw.sx, b.y * pw.sy);
+          const chain = getAncestorChain(bones, b.id).filter((cb) => !!world[cb.id]);
+          const rootB = chain[0];
+          const rootW = rootB ? world[rootB.id] : undefined;
+          let reach = 0;
+          for (let i = 0; i < chain.length - 1; i++) {
+            const p1 = world[chain[i].id];
+            const p2 = world[chain[i + 1].id];
+            reach += Math.hypot(p2.x - p1.x, p2.y - p1.y);
+          }
+          if (rootW && reach > 1) {
+            ctx.beginPath();
+            ctx.arc(rootW.x, rootW.y, reach, 0, Math.PI * 2);
+            ctx.setLineDash([5, 5]);
+            ctx.strokeStyle = 'rgba(71, 140, 191, 0.34)';
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
           ctx.beginPath();
-          ctx.arc(pw.x, pw.y, len, 0, Math.PI * 2);
-          ctx.setLineDash([5, 4]);
-          ctx.strokeStyle = 'rgba(59,130,246,0.72)';
-          ctx.lineWidth = 1.6;
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.beginPath();
-          ctx.moveTo(pw.x, pw.y);
-          ctx.lineTo(g.ox, g.oy);
-          ctx.strokeStyle = 'rgba(59,130,246,0.85)';
+          chain.forEach((cb, i) => {
+            const cw = world[cb.id];
+            if (i === 0) ctx.moveTo(cw.x, cw.y);
+            else ctx.lineTo(cw.x, cw.y);
+          });
+          ctx.strokeStyle = 'rgba(86, 155, 208, 0.9)';
           ctx.lineWidth = 2.4;
           ctx.stroke();
-          ctx.beginPath();
-          ctx.arc(pw.x, pw.y, 9, 0, Math.PI * 2);
-          ctx.strokeStyle = '#3b82f6';
-          ctx.lineWidth = 2;
-          ctx.stroke();
-          if (dragIkMode) {
+          chain.forEach((cb, i) => {
+            if (i === chain.length - 1) return;
+            const cw = world[cb.id];
+            ctx.beginPath();
+            ctx.arc(cw.x, cw.y, i === 0 ? 10 : 7, 0, Math.PI * 2);
+            ctx.strokeStyle = i === 0 ? '#569bd0' : 'rgba(86, 155, 208, 0.85)';
+            ctx.lineWidth = i === 0 ? 2.4 : 1.8;
+            ctx.stroke();
+          });
+          if (dragIkMode && rootW) {
             ctx.beginPath();
             ctx.setLineDash([3, 3]);
-            ctx.moveTo(pw.x, pw.y);
+            ctx.moveTo(rootW.x, rootW.y);
             ctx.lineTo(dragTargetX, dragTargetY);
-            ctx.strokeStyle = 'rgba(245,158,11,0.85)';
+            ctx.strokeStyle = 'rgba(216, 155, 60, 0.78)';
             ctx.lineWidth = 1.5;
             ctx.stroke();
             ctx.setLineDash([]);
           }
-          drawTag(ctx, `IK: ${par.name} (${Math.round(par.rot)}° · R=${Math.round(len / pw.vpScale)})`, pw.x, pw.y - len - 14, '#1d4ed8');
+          if (rootW) {
+            drawTag(
+              ctx,
+              `IK Chain: ${rootB.name} → ${b.name} (${chain.length})`,
+              rootW.x,
+              rootW.y - 24,
+              '#2f6690',
+            );
+          }
         } else if (isMulti) {
-          drawTag(ctx, `${selSet.size} bones`, g.ox, g.oy - 82, '#2563eb');
+          drawTag(ctx, `${selSet.size} bones`, g.ox, g.oy - 82, '#478cbf');
         }
         ctx.beginPath(); ctx.moveTo(g.ox, g.oy); ctx.lineTo(g.txEnd.x, g.txEnd.y); ctx.strokeStyle = AXIS_X; ctx.lineWidth = ah === 'tx' || ah === 'txy' ? 4 : 2.8; ctx.stroke();
         drawTag(ctx, 'X', g.txEnd.x + 15, g.txEnd.y, AXIS_X);

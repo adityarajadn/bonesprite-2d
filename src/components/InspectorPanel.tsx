@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { buildBoneMap, solveParentIKDeg } from '../engine/hierarchy';
+import { buildBoneMap, solveChainIK } from '../engine/hierarchy';
 import { clamp } from '../engine/math';
 import { runtimeRefs } from '../engine/runtimeRefs';
 import { useEditorStore } from '../store/useEditorStore';
@@ -60,25 +60,47 @@ export function InspectorPanel() {
         const curDY = (boneW.y - parentW.y) / parentW.vpScale;
         const tdx = prop === 'posX' ? val : curDX;
         const tdy = prop === 'posY' ? val : curDY;
-        const deg = solveParentIKDeg(
-          cur,
+        const res = solveChainIK(
+          s.bones,
+          runtimeRefs.lastWorld,
+          cur.id,
           parentW.x + tdx * parentW.vpScale,
           parentW.y + tdy * parentW.vpScale,
-          parentW.x,
-          parentW.y,
-          parentW.parentAngle || 0,
-          parentW.sx,
-          parentW.sy,
+          parentW.vpScale,
+          0.25,
         );
-        if (deg !== null) {
-          const pid = cur.parent;
-          setBonesLive(
-            s.bones.map((bn) =>
-              bn.id === pid ? (s.mode === 'rig' ? { ...bn, rot: deg, restRot: deg } : { ...bn, rot: deg }) : bn,
-            ),
-          );
+        if (res) {
+          const prevMap = buildBoneMap(s.bones);
+          const nextBones = s.bones.map((bn) => {
+            const nextRot = res.rotations[bn.id];
+            const isRoot = bn.id === res.rootId;
+            if (!isRoot && nextRot === undefined) return bn;
+            const patch: Partial<typeof bn> = {};
+            if (isRoot) {
+              patch.x = res.rootX;
+              patch.y = res.rootY;
+              if (s.mode === 'rig') {
+                patch.restX = res.rootX;
+                patch.restY = res.rootY;
+              }
+            }
+            if (nextRot !== undefined) {
+              patch.rot = nextRot;
+              if (s.mode === 'rig') patch.restRot = nextRot;
+            }
+            return { ...bn, ...patch };
+          });
+          setBonesLive(nextBones);
           if (commit && s.mode === 'animate' && s.recording) {
-            recordBoneTrack('tracks', pid, s.time, { v: deg });
+            const prevRoot = prevMap[res.rootId];
+            if (prevRoot && (prevRoot.x !== res.rootX || prevRoot.y !== res.rootY)) {
+              recordBoneTrack('posTracks', res.rootId, s.time, { x: Math.round(res.rootX), y: Math.round(res.rootY) }, true);
+            }
+            for (const [bid, deg] of Object.entries(res.rotations)) {
+              if (Math.round(prevMap[bid]?.rot ?? 0) !== Math.round(deg)) {
+                recordBoneTrack('tracks', bid, s.time, { v: Math.round(deg) }, true);
+              }
+            }
           }
         }
       } else {

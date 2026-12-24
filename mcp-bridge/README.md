@@ -1,0 +1,84 @@
+# BoneSprite 2D — MCP Bridge (Lokal + Cloudflare Tunnel)
+
+Jembatan ringan berbasis **Node.js + WebSocket** agar AI agent (Antigravity, Claude Desktop, Cursor, dll.) bisa mengontrol **BoneSprite 2D** secara live — mirip pengalaman **Godot MCP** (baca rig, pasang keyframe, jalankan full-chain IK, dan lihat preview frame PNG langsung).
+
+## 1. Install Sekali Saja
+
+Dari folder project:
+
+```bash
+cd mcp-bridge
+npm install
+```
+
+*(Kalau pakai Windows dan ingin pakai mode Cloudflare Tunnel, install `cloudflared` sekali saja:)*
+
+```powershell
+winget install --id Cloudflare.cloudflared
+```
+
+## 2. Daftarkan ke AI Client (Sekali Saja)
+
+Salin config dari [`mcp-config.example.json`](./mcp-config.example.json) ke pengaturan MCP AI client kamu, lalu ganti path-nya sesuai lokasi folder di laptopmu:
+
+```json
+{
+  "mcpServers": {
+    "bonesprite-2d": {
+      "command": "node",
+      "args": [
+        "C:/PATH/TO/bonesprite-2d/mcp-bridge/index.mjs"
+      ],
+      "env": {
+        "BONESPRITE_PORT": "8787"
+      }
+    }
+  }
+}
+```
+
+## 3A. Pemakaian Normal (Web Lokal — Tanpa Cloudflare)
+
+1. Jalankan web BoneSprite 2D (`npm run dev` atau versi lokal) lalu buka di browser.
+2. Buka AI client kamu (MCP bridge `ws://127.0.0.1:8787/ws` otomatis menyala oleh `index.mjs`).
+3. Di toolbar bawah `AnimationPlayer`, klik tombol **MCP** → klik **Connect** (opsional centang **Auto-connect** supaya langsung nyambung otomatis lain kali).
+4. Indikator berubah hijau (**CONNECTED**). Sekarang tinggal suruh AI misalnya:
+   - *"Lihat rig sekarang lalu bikin animasi lompat 1.0 detik dan cek strip preview-nya."*
+
+## 3B. Pemakaian via Cloudflare Tunnel (Kalau Web BoneSprite Dibuka via HTTPS / Online)
+
+Browser memblokir `ws://` dari halaman `https://` (Mixed Content). Gunakan Cloudflare Quick Tunnel gratis (tanpa perlu akun Cloudflare):
+
+1. **Double-click** [`start-cloudflare.bat`](./start-cloudflare.bat) di Windows *(atau jalankan `npm run mcp:cf` / `./mcp-bridge/start-cloudflare.sh`)*.
+2. Tunggu beberapa detik sampai muncul URL seperti:
+   ```text
+   wss://contoh-acak.trycloudflare.com/ws?token=xxxxxxxxxxxxxxxxxxxxxxxx
+   ```
+3. Salin URL tersebut, lalu buka web BoneSprite 2D → tombol **MCP** → tempel ke kolom **WebSocket URL** → klik **Connect**.
+4. Biarkan jendela terminal Cloudflare tetap terbuka selama kamu menganimasikan bersama AI.
+
+## Keamanan
+
+- Endpoint internal `/rpc` (untuk komunikasi AI ↔ bridge) **selalu terkunci ke `127.0.0.1`** dan otomatis menolak (`403`) request yang mengandung header `Cf-Connecting-Ip`, `Cf-Ray`, `X-Forwarded-For`, atau `Origin`.
+- Mode Cloudflare Tunnel (`start-cloudflare.mjs`) otomatis membuat **token acak sekali pakai** (`?token=...`) sehingga tab luar yang tidak tahu token akan ditolak (`401`).
+
+## Daftar Tool MCP (17 Tool)
+
+| Tool | Fungsi |
+| --- | --- |
+| `get_status` | Cek status koneksi, mode, animasi aktif, playhead, jumlah bone |
+| `get_rig` | Baca hierarki lengkap bone, rest pose, rotasi, panjang, koordinat world & tip |
+| `list_animations` | Daftar semua klip animasi & jumlah keyframe |
+| `get_animation` | Baca semua track keyframe (`tracks`, `posTracks`, `scaleTracks`, `lenTracks`, `zTracks`) |
+| `create_animation` | Buat klip animasi baru & aktifkan |
+| `delete_animation` | Hapus klip animasi kustom |
+| `set_animation_timing` | Atur `duration` & batas playback `playEnd` |
+| `set_keyframes` | Batch tambah/update keyframe (mendukung Undo & `localStorage`) |
+| `delete_keyframes` | Hapus keyframe berdasarkan bone / track / timestamp |
+| `set_pose_at_time` | Geser playhead ke detik `t` & kembalikan koordinat world |
+| `apply_ik_target` | Gerakkan bone memakai coupled full-chain FABRIK + opsional rekam keyframe |
+| `capture_frame` | Render 1 frame atau **contact strip** beberapa frame sebagai gambar PNG untuk inspeksi visual AI |
+| `play_preview` | `play` / `pause` / `stop` langsung di browser |
+| `undo` / `redo` | Undo / Redo di editor |
+| `export_animation_json` | Export klip animasi ke JSON |
+| `import_animation_json` | Import klip animasi dari JSON |

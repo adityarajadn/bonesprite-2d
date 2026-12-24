@@ -1,0 +1,19 @@
+{
+  "name": "bonesprite-mcp-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "bonesprite-mcp": "./index.mjs"
+  },
+  "scripts": {
+    "start": "node index.mjs",
+    "bridge": "node bridge-server.mjs",
+    "cloudflare": "node start-cloudflare.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "ws": "^8.18.0",
+    "zod": "^3.24.0"
+  }
+}
