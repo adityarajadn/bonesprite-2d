@@ -387,6 +387,363 @@ server.tool(
   },
 );
 
+server.tool(
+  'set_editor_mode',
+  'Switch the active BoneSprite 2D editor tab (slicer, rig, animate, export).',
+  {
+    mode: z.enum(['slicer', 'rig', 'animate', 'export']).describe('Target editor tab.'),
+  },
+  async (params) => {
+    try {
+      return textResult(await invokeBrowser('set_editor_mode', params));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+// ---------------------------------------------------------------------------
+// Sprite Editor / Slicing Tools
+// ---------------------------------------------------------------------------
+
+server.tool(
+  'get_sprite_sheet',
+  'Get sprite sheet dimensions and all current slices (id, name, x, y, w, h, pivotX/Y, transforms, attachedBones).',
+  {},
+  async () => {
+    try {
+      return textResult(await invokeBrowser('get_sprite_sheet'));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'capture_sprite_editor',
+  'Render the Sprite Editor sheet with pixel coordinate grid, slice boxes, labels, and anchor pivot crosshairs as PNG so you can visually inspect or choose exact slice/pivot coordinates.',
+  {
+    showGrid: z.boolean().optional().describe('Draw pixel coordinate ruler grid (default true).'),
+    showLabels: z.boolean().optional().describe('Draw slice name and ID tags (default true).'),
+    maxSize: z.number().min(256).max(1600).optional().describe('Target max rendered dimension in px (default 960).'),
+  },
+  async (params) => {
+    try {
+      const res = await invokeBrowser('capture_sprite_editor', params);
+      if (!res?.base64) throw new Error('Browser did not return sprite editor image.');
+      return {
+        content: [
+          { type: 'image', data: res.base64, mimeType: 'image/png' },
+          { type: 'text', text: res.caption || 'Captured sprite editor sheet.' },
+        ],
+      };
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'auto_slice',
+  'Run transparent-alpha connected-component Auto Slice in Sprite Editor and return the detected slices.',
+  {
+    switchToSlicer: z.boolean().optional().describe('Switch UI tab to Sprite Editor (default true).'),
+  },
+  async (params) => {
+    try {
+      return textResult(await invokeBrowser('auto_slice', params));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'grid_slice',
+  'Slice the sprite sheet into a uniform cols × rows grid in Sprite Editor.',
+  {
+    cols: z.number().int().min(1).max(12).describe('Number of columns.'),
+    rows: z.number().int().min(1).max(12).describe('Number of rows.'),
+    switchToSlicer: z.boolean().optional().describe('Switch UI tab to Sprite Editor (default true).'),
+  },
+  async (params) => {
+    try {
+      return textResult(await invokeBrowser('grid_slice', params));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+const sliceSpecSchema = z.object({
+  name: z.string().optional().describe('Part name, e.g. "head", "torso", "arm_l".'),
+  x: z.number().describe('Left pixel coordinate inside sprite sheet.'),
+  y: z.number().describe('Top pixel coordinate inside sprite sheet.'),
+  w: z.number().min(1).describe('Width in pixels.'),
+  h: z.number().min(1).describe('Height in pixels.'),
+  pivotX: z.number().min(0).max(1).optional().describe('Normalized anchor X (0=left, 0.5=center, 1=right).'),
+  pivotY: z.number().min(0).max(1).optional().describe('Normalized anchor Y (0=top, 0.5=middle, 1=bottom).'),
+  offsetX: z.number().optional(),
+  offsetY: z.number().optional(),
+  rotation: z.number().optional().describe('Optional slice rotation offset in degrees.'),
+  scaleX: z.number().min(0.2).max(3).optional(),
+  scaleY: z.number().min(0.2).max(3).optional(),
+});
+
+server.tool(
+  'add_slice',
+  'Add a manual rectangular slice in Sprite Editor with optional name and anchor pivot (0..1).',
+  {
+    ...sliceSpecSchema.shape,
+    switchToSlicer: z.boolean().optional().describe('Switch UI tab to Sprite Editor (default true).'),
+  },
+  async (params) => {
+    try {
+      return textResult(await invokeBrowser('add_slice', params));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'set_slices',
+  'Batch create/replace slices in Sprite Editor in a single call (useful after inspecting capture_sprite_editor).',
+  {
+    replace: z.boolean().optional().describe('If true (default), replaces existing slices. If false, appends.'),
+    switchToSlicer: z.boolean().optional().describe('Switch UI tab to Sprite Editor (default true).'),
+    slices: z.array(sliceSpecSchema).min(1).describe('Array of slice rectangles and anchor pivots.'),
+  },
+  async (params) => {
+    try {
+      return textResult(await invokeBrowser('set_slices', params));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'update_slice',
+  'Rename, resize, move bounds, set anchor pivot (pivotX/Y 0..1), or adjust/reset transform of an existing slice.',
+  {
+    sliceId: z.string().describe('Slice ID or exact slice name.'),
+    name: z.string().optional().describe('New slice name (also renames attached bones automatically).'),
+    x: z.number().optional(),
+    y: z.number().optional(),
+    w: z.number().min(1).optional(),
+    h: z.number().min(1).optional(),
+    pivotX: z.number().min(0).max(1).optional().describe('Anchor X (0=left, 0.5=center, 1=right).'),
+    pivotY: z.number().min(0).max(1).optional().describe('Anchor Y (0=top, 0.5=middle, 1=bottom).'),
+    offsetX: z.number().optional(),
+    offsetY: z.number().optional(),
+    rotation: z.number().optional(),
+    scaleX: z.number().min(0.2).max(3).optional(),
+    scaleY: z.number().min(0.2).max(3).optional(),
+    resetTransform: z.boolean().optional().describe('If true, resets offset/rotation/scale before applying other fields.'),
+  },
+  async (params) => {
+    try {
+      return textResult(await invokeBrowser('update_slice', params));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'delete_slice',
+  'Delete a slice by ID or name (detaches any bone referencing it).',
+  {
+    sliceId: z.string().describe('Slice ID or exact slice name.'),
+  },
+  async (params) => {
+    try {
+      return textResult(await invokeBrowser('delete_slice', params));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'clear_slices',
+  'Remove all slices from Sprite Editor.',
+  {},
+  async () => {
+    try {
+      return textResult(await invokeBrowser('clear_slices'));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+// ---------------------------------------------------------------------------
+// Direct Rigging from Sprites Tools
+// ---------------------------------------------------------------------------
+
+server.tool(
+  'attach_sprite_to_bone',
+  'Attach a Sprite Editor slice directly to an existing bone (clears builtin art and optionally renames the bone to match the slice).',
+  {
+    sliceId: z.string().describe('Slice ID or name.'),
+    boneId: z.string().describe('Target bone ID or name.'),
+    renameBone: z.boolean().optional().describe('Rename bone to slice name (default true).'),
+  },
+  async (params) => {
+    try {
+      return textResult(await invokeBrowser('attach_sprite_to_bone', params));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'create_bone',
+  'Create a single bone (optionally attaching a Sprite Editor slice directly and auto-inferring length/tipAngle from its pivot).',
+  {
+    id: z.string().optional().describe('Optional preferred ID slug.'),
+    name: z.string().optional().describe('Bone display name (defaults to attached slice name if omitted).'),
+    parentId: z.string().nullable().optional().describe('Parent bone ID or name. Omit/null for Root.'),
+    sliceId: z.string().optional().describe('Optional slice ID or name to attach directly.'),
+    x: z.number().optional().describe('Local X offset from parent joint (or rig origin if root).'),
+    y: z.number().optional().describe('Local Y offset from parent joint (or rig origin if root).'),
+    rot: z.number().optional().describe('Local rest rotation in degrees (default 0).'),
+    scaleX: z.number().min(0.2).max(3).optional(),
+    scaleY: z.number().min(0.2).max(3).optional(),
+    length: z.number().min(0).max(220).optional().describe('Bone visual length in px (auto-inferred from slice if omitted).'),
+    tipAngleDeg: z.number().optional().describe('Tip direction in local degrees (-90=up, 90=down, 0=right).'),
+    z: z.number().optional().describe('Sprite draw order (higher renders in front).'),
+    visible: z.boolean().optional(),
+    switchToRig: z.boolean().optional().describe('Switch UI tab to Setup / Rig (default true).'),
+  },
+  async (params) => {
+    try {
+      return textResult(await invokeBrowser('create_bone', params));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'update_bone',
+  'Edit an existing bone transform, length, tipAngle, z-order, name, or visibility.',
+  {
+    boneId: z.string().describe('Bone ID or exact bone name.'),
+    name: z.string().optional(),
+    x: z.number().optional(),
+    y: z.number().optional(),
+    rot: z.number().optional(),
+    scaleX: z.number().min(0.2).max(3).optional(),
+    scaleY: z.number().min(0.2).max(3).optional(),
+    length: z.number().min(0).max(220).optional(),
+    tipAngleDeg: z.number().optional(),
+    z: z.number().optional().describe('Sprite draw order (higher renders in front).'),
+    visible: z.boolean().optional(),
+    setRestPose: z.boolean().optional().describe('Also update rest pose (defaults true when in rig mode).'),
+  },
+  async (params) => {
+    try {
+      return textResult(await invokeBrowser('update_bone', params));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'reparent_bone',
+  'Reparent a bone to another bone (or null for Root) while preserving world position and angle.',
+  {
+    boneId: z.string().describe('Bone ID or name to move.'),
+    newParentId: z.string().nullable().describe('New parent bone ID/name, or null to make Root.'),
+  },
+  async (params) => {
+    try {
+      return textResult(await invokeBrowser('reparent_bone', params));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'delete_bone',
+  'Delete a bone and its entire child subtree.',
+  {
+    boneId: z.string().describe('Bone ID or name to delete.'),
+  },
+  async (params) => {
+    try {
+      return textResult(await invokeBrowser('delete_bone', params));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'clear_rig',
+  'Clear all bones from the rig (Undo-able).',
+  {},
+  async () => {
+    try {
+      return textResult(await invokeBrowser('clear_rig'));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'load_demo_rig',
+  'Restore the default 11-bone Demo Robot rig (Undo-able).',
+  {},
+  async () => {
+    try {
+      return textResult(await invokeBrowser('load_demo_rig'));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+const rigBoneSpecSchema = z.object({
+  key: z.string().optional().describe('Optional key/ID referenced by children in parent field.'),
+  name: z.string().optional().describe('Display name (defaults to attached slice name).'),
+  parent: z.string().nullable().optional().describe('Parent bone key, ID, or name. Omit/null for Root.'),
+  slice: z.string().optional().describe('Sprite Editor slice ID or name to attach directly.'),
+  x: z.number().optional().describe('Local X offset from parent joint (or rig origin if root).'),
+  y: z.number().optional().describe('Local Y offset from parent joint (or rig origin if root).'),
+  rot: z.number().optional().describe('Local rest rotation in degrees.'),
+  scaleX: z.number().min(0.2).max(3).optional(),
+  scaleY: z.number().min(0.2).max(3).optional(),
+  length: z.number().min(0).max(220).optional().describe('Optional bone length (inferred from slice if omitted).'),
+  tipAngleDeg: z.number().optional().describe('Tip direction in degrees (-90=up, 90=down, 0=right).'),
+  z: z.number().optional().describe('Sprite draw order (higher renders in front).'),
+  visible: z.boolean().optional(),
+});
+
+server.tool(
+  'build_rig_from_slices',
+  'Build or replace an entire hierarchical bone rig directly from Sprite Editor slices in one atomic Undo-able call. Afterwards call capture_frame to visually inspect assembly and refine offsets/z-order.',
+  {
+    replace: z.boolean().optional().describe('If true (default), replaces existing rig. If false, appends to current rig.'),
+    switchToRig: z.boolean().optional().describe('Switch UI tab to Setup / Rig (default true).'),
+    bones: z.array(rigBoneSpecSchema).min(1).describe('Array of bone definitions referencing Sprite Editor slices.'),
+  },
+  async (params) => {
+    try {
+      return textResult(await invokeBrowser('build_rig_from_slices', params));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
 async function main() {
   // Start/detect bridge eagerly so browser tab can connect right after AI client launches MCP.
   await ensureBridge();

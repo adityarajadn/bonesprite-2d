@@ -62,12 +62,38 @@ Browser memblokir `ws://` dari halaman `https://` (Mixed Content). Gunakan Cloud
 - Endpoint internal `/rpc` (untuk komunikasi AI ↔ bridge) **selalu terkunci ke `127.0.0.1`** dan otomatis menolak (`403`) request yang mengandung header `Cf-Connecting-Ip`, `Cf-Ray`, `X-Forwarded-For`, atau `Origin`.
 - Mode Cloudflare Tunnel (`start-cloudflare.mjs`) otomatis membuat **token acak sekali pakai** (`?token=...`) sehingga tab luar yang tidak tahu token akan ditolak (`401`).
 
-## Daftar Tool MCP (17 Tool)
+## Daftar Tool MCP (35 Tool)
 
+### Navigasi & Slicing (Sprite Editor)
+| Tool | Fungsi |
+| --- | --- |
+| `set_editor_mode` | Pindah tab (`slicer`, `rig`, `animate`, `export`) |
+| `get_sprite_sheet` | Baca ukuran sprite sheet & semua slice (id, name, bounds, pivot, transform, attachedBones) |
+| `capture_sprite_editor` | Render sprite sheet + grid koordinat piksel + kotak slice + crosshair pivot sebagai gambar PNG untuk inspeksi visual AI |
+| `auto_slice` | Jalankan Auto Slice (deteksi komponen alpha transparan) |
+| `grid_slice` | Slice grid seragam (`cols × rows`) |
+| `add_slice` | Tambah 1 slice manual beserta nama & anchor pivot (`0..1`) |
+| `set_slices` | Batch buat/ganti banyak slice sekaligus |
+| `update_slice` | Rename, ubah bounds, atur anchor pivot, ubah/reset transform slice |
+| `delete_slice` | Hapus slice berdasarkan ID/nama |
+| `clear_slices` | Kosongkan semua slice |
+
+### Rigging Langsung dari Sprite
+| Tool | Fungsi |
+| --- | --- |
+| `build_rig_from_slices` | Bangun/ganti seluruh hierarki bone langsung dari slice Sprite Editor dalam 1 panggilan atomik (Undo-able) |
+| `attach_sprite_to_bone` | Pasang slice ke bone (opsional auto-rename bone mengikuti nama slice) |
+| `create_bone` | Buat 1 bone baru (bisa langsung pasang slice + infer `length`/`tipAngle`) |
+| `update_bone` | Ubah nama, posisi, rotasi, scale, panjang, `tipAngle`, z-order, atau visibilitas bone |
+| `reparent_bone` | Pindah parent bone (atau ke Root) sambil mempertahankan posisi world |
+| `delete_bone` | Hapus bone beserta subtree-nya |
+| `clear_rig` / `load_demo_rig` | Kosongkan rig / pulihkan Demo Robot |
+
+### Animasi, IK, & Preview
 | Tool | Fungsi |
 | --- | --- |
 | `get_status` | Cek status koneksi, mode, animasi aktif, playhead, jumlah bone |
-| `get_rig` | Baca hierarki lengkap bone, rest pose, rotasi, panjang, koordinat world & tip |
+| `get_rig` | Baca hierarki lengkap bone, sprite terpasang, rest pose, rotasi, panjang, koordinat world & tip |
 | `list_animations` | Daftar semua klip animasi & jumlah keyframe |
 | `get_animation` | Baca semua track keyframe (`tracks`, `posTracks`, `scaleTracks`, `lenTracks`, `zTracks`) |
 | `create_animation` | Buat klip animasi baru & aktifkan |

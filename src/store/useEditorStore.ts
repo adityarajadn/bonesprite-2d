@@ -245,7 +245,14 @@ export interface EditorState {
   ) => void;
   resetSliceTransform: (id: string) => void;
   deleteSelectedSlice: () => void;
+  deleteSliceById: (id: string) => void;
+  updateSlice: (
+    id: string,
+    patch: Partial<Omit<SpriteSlice, 'id'>>,
+  ) => void;
+  replaceSlices: (slices: SpriteSlice[], nextCounter: number, toastMsg?: string) => void;
   attachSliceToSelectedBone: (sliceId: string) => void;
+  attachSliceToBone: (sliceId: string, boneId: string, renameBone?: boolean) => void;
 
   // Bones & Rig
   setSingleBone: (id: string | null) => void;
@@ -253,6 +260,7 @@ export interface EditorState {
   setSelectedBones: (ids: string[], primaryId?: string | null) => void;
   selectAllBones: () => void;
   setBonesLive: (bones: Bone[]) => void;
+  replaceBonesWithHistory: (bones: Bone[], nextCounter?: number, toastMsg?: string, switchToRig?: boolean) => void;
   setChainParentId: (id: string | null) => void;
   setParentSourceId: (id: string | null) => void;
   setParentHoverId: (id: string | null) => void;
@@ -617,27 +625,84 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const s = get();
     const delId = s.selectedSliceId;
     if (!delId) return;
+    s.deleteSliceById(delId);
+  },
+
+  deleteSliceById: (delId) => {
+    const s = get();
     const nextSlices = s.slices.filter((sl) => sl.id !== delId);
     set({
       slices: nextSlices,
-      selectedSliceId: nextSlices[0]?.id ?? null,
+      selectedSliceId: s.selectedSliceId === delId ? (nextSlices[0]?.id ?? null) : s.selectedSliceId,
       bones: s.bones.map((bn) => (bn.spriteId === delId ? { ...bn, spriteId: null } : bn)),
     });
   },
 
+  updateSlice: (id, patch) => {
+    set((s) => {
+      const sheetW = s.sheetCanvas.width;
+      const sheetH = s.sheetCanvas.height;
+      const nextSlices = s.slices.map((sl) => {
+        if (sl.id !== id) return sl;
+        const nx = patch.x !== undefined ? clamp(Math.round(patch.x), 0, Math.max(0, sheetW - 1)) : sl.x;
+        const ny = patch.y !== undefined ? clamp(Math.round(patch.y), 0, Math.max(0, sheetH - 1)) : sl.y;
+        const nw = patch.w !== undefined ? clamp(Math.round(patch.w), 1, Math.max(1, sheetW - nx)) : clamp(sl.w, 1, Math.max(1, sheetW - nx));
+        const nh = patch.h !== undefined ? clamp(Math.round(patch.h), 1, Math.max(1, sheetH - ny)) : clamp(sl.h, 1, Math.max(1, sheetH - ny));
+        return {
+          ...sl,
+          name: patch.name !== undefined && patch.name.trim() ? patch.name.trim() : sl.name,
+          x: nx,
+          y: ny,
+          w: nw,
+          h: nh,
+          pivotX: patch.pivotX !== undefined && Number.isFinite(patch.pivotX) ? clamp(patch.pivotX, 0, 1) : sl.pivotX,
+          pivotY: patch.pivotY !== undefined && Number.isFinite(patch.pivotY) ? clamp(patch.pivotY, 0, 1) : sl.pivotY,
+          offsetX: patch.offsetX !== undefined && Number.isFinite(patch.offsetX) ? patch.offsetX : sl.offsetX,
+          offsetY: patch.offsetY !== undefined && Number.isFinite(patch.offsetY) ? patch.offsetY : sl.offsetY,
+          rotation: patch.rotation !== undefined && Number.isFinite(patch.rotation) ? Math.round(normalizeDeg(patch.rotation)) : sl.rotation,
+          scaleX: patch.scaleX !== undefined && Number.isFinite(patch.scaleX) ? clamp(patch.scaleX, 0.2, 3) : sl.scaleX,
+          scaleY: patch.scaleY !== undefined && Number.isFinite(patch.scaleY) ? clamp(patch.scaleY, 0.2, 3) : sl.scaleY,
+        };
+      });
+      const renamed = patch.name !== undefined && patch.name.trim() ? patch.name.trim() : null;
+      return {
+        slices: nextSlices,
+        bones: renamed ? s.bones.map((bn) => (bn.spriteId === id ? { ...bn, name: renamed } : bn)) : s.bones,
+      };
+    });
+  },
+
+  replaceSlices: (nextSlices, nextCounter, toastMsg) => {
+    const s = get();
+    const validIds = new Set(nextSlices.map((sl) => sl.id));
+    set({
+      slices: nextSlices,
+      sliceCounter: nextCounter,
+      selectedSliceId: s.selectedSliceId && validIds.has(s.selectedSliceId) ? s.selectedSliceId : (nextSlices[0]?.id ?? null),
+      bones: s.bones.map((bn) => (bn.spriteId && !validIds.has(bn.spriteId) ? { ...bn, spriteId: null } : bn)),
+    });
+    if (toastMsg) s.showToast(toastMsg);
+  },
+
   attachSliceToSelectedBone: (sliceId) => {
     const s = get();
-    const sl = s.slices.find((x) => x.id === sliceId);
-    if (!sl) return;
     if (!s.selectedBoneId) {
       s.showToast('Pilih bone dulu.');
       return;
     }
+    s.attachSliceToBone(sliceId, s.selectedBoneId, true);
+  },
+
+  attachSliceToBone: (sliceId, boneId, renameBone = true) => {
+    const s = get();
+    const sl = s.slices.find((x) => x.id === sliceId);
+    if (!sl) return;
+    if (!s.bones.some((b) => b.id === boneId)) return;
     s.pushHistory();
     set({
       bones: s.bones.map((bn) =>
-        bn.id === s.selectedBoneId
-          ? { ...bn, spriteId: sl.id, builtinPart: null, name: sl.name }
+        bn.id === boneId
+          ? { ...bn, spriteId: sl.id, builtinPart: null, name: renameBone ? sl.name : bn.name }
           : bn,
       ),
     });
@@ -671,6 +736,24 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   setBonesLive: (bones) => set({ bones }),
+
+  replaceBonesWithHistory: (bones, nextCounter, toastMsg, switchToRig = false) => {
+    const s = get();
+    s.pushHistory();
+    const keepSelected = s.selectedBoneId && bones.some((b) => b.id === s.selectedBoneId) ? s.selectedBoneId : (bones[0]?.id ?? null);
+    set({
+      bones,
+      boneCounter: nextCounter ?? s.boneCounter,
+      selectedBoneId: keepSelected,
+      selectedBoneIds: keepSelected ? [keepSelected] : [],
+      chainParentId: null,
+      parentSourceId: null,
+      parentHoverId: null,
+      mode: switchToRig ? 'rig' : s.mode,
+      playing: switchToRig ? false : s.playing,
+    });
+    if (toastMsg) s.showToast(toastMsg);
+  },
   setChainParentId: (chainParentId) => set({ chainParentId }),
   setParentSourceId: (parentSourceId) => set({ parentSourceId }),
   setParentHoverId: (parentHoverId) => set({ parentHoverId }),
