@@ -35,6 +35,57 @@ export interface SpriteSlice {
   scaleY: number;
 }
 
+export type BoneBlendMode = 'normal' | 'additive' | 'screen';
+
+export interface BoneTrailConfig {
+  enabled: boolean;
+  color: string;
+  colorEnd: string;
+  width: number;
+  duration: number;
+  samples: number;
+  useTip: boolean;
+  blendMode: BoneBlendMode;
+}
+
+export type ParticleShape = 'circle' | 'spark' | 'ring' | 'square';
+
+export interface BoneParticleConfig {
+  enabled: boolean;
+  count: number;
+  lifetime: number;
+  speed: number;
+  spreadDeg: number;
+  angleDeg: number;
+  gravity: number;
+  sizeStart: number;
+  sizeEnd: number;
+  colorStart: string;
+  colorEnd: string;
+  blendMode: BoneBlendMode;
+  shape: ParticleShape;
+  loop: boolean;
+  startTime: number;
+  seed: number;
+}
+
+export interface BoneRingConfig {
+  enabled: boolean;
+  startTime: number;
+  duration: number;
+  radiusStart: number;
+  radiusEnd: number;
+  thickness: number;
+  color: string;
+  blendMode: BoneBlendMode;
+}
+
+export interface BoneVfxConfig {
+  trail?: BoneTrailConfig;
+  particles?: BoneParticleConfig;
+  ring?: BoneRingConfig;
+}
+
 export interface Bone {
   id: string;
   name: string;
@@ -57,6 +108,14 @@ export interface Bone {
   visible: boolean;
   builtinPart: BuiltinPartKey | null;
   spriteId: string | null;
+  restSpriteId?: string | null;
+  opacity?: number;
+  restOpacity?: number;
+  tint?: string | null;
+  tintStrength?: number;
+  restTintStrength?: number;
+  blendMode?: BoneBlendMode;
+  vfx?: BoneVfxConfig;
 }
 
 export interface RotKeyframe {
@@ -76,6 +135,11 @@ export interface ScaleKeyframe {
   sy: number;
 }
 
+export interface SpriteKeyframe {
+  t: number;
+  spriteId: string | null;
+}
+
 export interface AnimationClip {
   name: string;
   duration: number;
@@ -85,17 +149,37 @@ export interface AnimationClip {
   scaleTracks: Record<string, ScaleKeyframe[]>;
   lenTracks: Record<string, RotKeyframe[]>;
   zTracks: Record<string, RotKeyframe[]>;
+  alphaTracks?: Record<string, RotKeyframe[]>;
+  tintTracks?: Record<string, RotKeyframe[]>;
+  spriteTracks?: Record<string, SpriteKeyframe[]>;
 }
 
-export type TrackKey = 'tracks' | 'posTracks' | 'scaleTracks' | 'lenTracks' | 'zTracks';
+export type TrackKey =
+  | 'tracks'
+  | 'posTracks'
+  | 'scaleTracks'
+  | 'lenTracks'
+  | 'zTracks'
+  | 'alphaTracks'
+  | 'tintTracks'
+  | 'spriteTracks';
 
-export const ALL_TRACK_KEYS: TrackKey[] = ['tracks', 'posTracks', 'scaleTracks', 'lenTracks', 'zTracks'];
+export const ALL_TRACK_KEYS: TrackKey[] = [
+  'tracks',
+  'posTracks',
+  'scaleTracks',
+  'lenTracks',
+  'zTracks',
+  'alphaTracks',
+  'tintTracks',
+  'spriteTracks',
+];
 
 export interface ClipboardKeyEntry {
   track: TrackKey;
   boneId: string;
   dt: number;
-  data: RotKeyframe | PosKeyframe | ScaleKeyframe;
+  data: RotKeyframe | PosKeyframe | ScaleKeyframe | SpriteKeyframe;
 }
 
 export interface WorldTransform {
@@ -118,6 +202,9 @@ export interface PoseOverride {
   scaleY: number;
   length: number;
   z: number;
+  opacity: number;
+  tintStrength: number;
+  spriteId: string | null;
 }
 
 export interface OrderedBone {

@@ -6,6 +6,7 @@ import type {
   PoseOverride,
   RotKeyframe,
   ScaleKeyframe,
+  SpriteKeyframe,
 } from '../types/editor';
 
 export const clamp = (v: number, min: number, max: number): number =>
@@ -122,6 +123,21 @@ export function sampleScale(
   return { sx: fsx, sy: fsy };
 }
 
+export function sampleSprite(
+  ks: SpriteKeyframe[] | undefined,
+  t: number,
+  fb: string | null,
+): string | null {
+  if (!ks?.length) return fb;
+  if (t < ks[0].t - 0.001) return fb;
+  let active = ks[0].spriteId;
+  for (const k of ks) {
+    if (k.t <= t + 0.001) active = k.spriteId;
+    else break;
+  }
+  return active;
+}
+
 export function computePoseForTime(
   bones: Bone[],
   anim: AnimationClip,
@@ -134,6 +150,9 @@ export function computePoseForTime(
     const sc = sampleScale(anim.scaleTracks[b.id], t, b.restScaleX, b.restScaleY, easing);
     const len = sampleScalar(anim.lenTracks?.[b.id], t, b.restLength ?? b.length, easing, false);
     const z = Math.round(sampleScalar(anim.zTracks?.[b.id], t, b.restZ ?? b.z, easing, false));
+    const opacity = clamp(sampleScalar(anim.alphaTracks?.[b.id], t, b.restOpacity ?? b.opacity ?? 1, easing, false), 0, 1);
+    const tintStrength = clamp(sampleScalar(anim.tintTracks?.[b.id], t, b.restTintStrength ?? b.tintStrength ?? 0, easing, false), 0, 1);
+    const spriteId = sampleSprite(anim.spriteTracks?.[b.id], t, b.restSpriteId !== undefined ? b.restSpriteId : b.spriteId);
     pose[b.id] = {
       rot: sampleScalar(anim.tracks[b.id], t, b.restRot, easing, true),
       x: pos.x,
@@ -142,6 +161,9 @@ export function computePoseForTime(
       scaleY: sc.sy,
       length: len,
       z,
+      opacity,
+      tintStrength,
+      spriteId,
     };
   }
   return pose;

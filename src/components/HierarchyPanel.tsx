@@ -141,6 +141,9 @@ export function HierarchyPanel() {
                     <span className="truncate">{b.name}</span>
                   </div>
                   <div className="hier-meta">
+                    {(b.vfx?.trail?.enabled || b.vfx?.particles?.enabled || b.vfx?.ring?.enabled) && (
+                      <span style={{ color: 'var(--cyan)', fontSize: 11 }} title="VFX">✦</span>
+                    )}
                     {b.z !== 0 && (
                       <span className="mono" style={{ color: 'var(--warning)' }}>
                         Z:{b.z > 0 ? `+${b.z}` : b.z}

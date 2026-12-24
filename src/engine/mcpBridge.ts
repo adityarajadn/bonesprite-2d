@@ -8,15 +8,19 @@ import {
 } from './hierarchy';
 import { clamp, computePoseForTime, getPlayEnd } from './math';
 import { drawCharacter, drawTag } from './renderer';
+import { VFX_PRESETS, type VfxPresetId } from './vfx';
 import { applyPoseToBones, useEditorStore } from '../store/useEditorStore';
 import {
   ALL_TRACK_KEYS,
   type AnimationClip,
   type Bone,
+  type BoneBlendMode,
+  type BoneVfxConfig,
   type EditorMode,
   type PosKeyframe,
   type RotKeyframe,
   type ScaleKeyframe,
+  type SpriteKeyframe,
   type SpriteSlice,
   type TrackKey,
 } from '../types/editor';
@@ -108,6 +112,9 @@ function normalizeTrackKey(raw: string): TrackKey {
   if (raw === 'scale' || raw === 'scaleTracks') return 'scaleTracks';
   if (raw === 'len' || raw === 'lenTracks') return 'lenTracks';
   if (raw === 'z' || raw === 'zTracks') return 'zTracks';
+  if (raw === 'alpha' || raw === 'alphaTracks') return 'alphaTracks';
+  if (raw === 'tint' || raw === 'tintTracks') return 'tintTracks';
+  if (raw === 'sprite' || raw === 'spriteTracks') return 'spriteTracks';
   throw new Error(`Unknown track "${raw}"`);
 }
 
@@ -401,6 +408,9 @@ function renderContactStrip(params: {
       showBones,
       showGizmo: false,
       drawGizmoFlag: false,
+      anim: clip,
+      time: ft,
+      easing: s.easing,
     });
 
     if (idx > 0) {
@@ -529,15 +539,17 @@ function handleRpc(method: string, params: Record<string, unknown> = {}): unknow
         if (t > maxT) maxT = clamp(Math.ceil(t * 10) / 10, 0.2, 30);
 
         const clearKey = `${tk}|${bone.id}`;
+        if (!next[tk]) next[tk] = {};
+        const trackMap = next[tk] as Record<string, Array<{ t: number }>>;
         if (replaceTracks && !cleared.has(clearKey)) {
-          next[tk][bone.id] = [];
+          trackMap[bone.id] = [];
           cleared.add(clearKey);
         }
-        if (!next[tk][bone.id]) next[tk][bone.id] = [];
+        if (!trackMap[bone.id]) trackMap[bone.id] = [];
 
         if (tk === 'tracks' || tk === 'lenTracks' || tk === 'zTracks') {
-          const list = next[tk][bone.id] as RotKeyframe[];
-          const v = tk === 'tracks' ? Math.round(Number(raw.v ?? 0)) : Math.round(Number(raw.v ?? 0));
+          const list = trackMap[bone.id] as RotKeyframe[];
+          const v = Math.round(Number(raw.v ?? 0));
           const idx = list.findIndex((k) => Math.abs(k.t - t) < 0.03);
           const item: RotKeyframe = { t, v };
           if (idx >= 0) list[idx] = item;
@@ -545,8 +557,31 @@ function handleRpc(method: string, params: Record<string, unknown> = {}): unknow
             list.push(item);
             list.sort((a, b) => a.t - b.t);
           }
+        } else if (tk === 'alphaTracks' || tk === 'tintTracks') {
+          const list = trackMap[bone.id] as RotKeyframe[];
+          const v = clamp(Number(raw.v ?? (tk === 'alphaTracks' ? 1 : 0)), 0, 1);
+          const idx = list.findIndex((k) => Math.abs(k.t - t) < 0.03);
+          const item: RotKeyframe = { t, v: Number(v.toFixed(2)) };
+          if (idx >= 0) list[idx] = item;
+          else {
+            list.push(item);
+            list.sort((a, b) => a.t - b.t);
+          }
+        } else if (tk === 'spriteTracks') {
+          const list = trackMap[bone.id] as SpriteKeyframe[];
+          let spriteId: string | null = null;
+          if (raw.spriteId !== null && raw.spriteId !== undefined && String(raw.spriteId).trim() !== '') {
+            spriteId = resolveSlice(s.slices, String(raw.spriteId)).id;
+          }
+          const idx = list.findIndex((k) => Math.abs(k.t - t) < 0.03);
+          const item: SpriteKeyframe = { t, spriteId };
+          if (idx >= 0) list[idx] = item;
+          else {
+            list.push(item);
+            list.sort((a, b) => a.t - b.t);
+          }
         } else if (tk === 'posTracks') {
-          const list = next[tk][bone.id] as PosKeyframe[];
+          const list = trackMap[bone.id] as PosKeyframe[];
           const idx = list.findIndex((k) => Math.abs(k.t - t) < 0.03);
           const item: PosKeyframe = {
             t,
@@ -559,7 +594,7 @@ function handleRpc(method: string, params: Record<string, unknown> = {}): unknow
             list.sort((a, b) => a.t - b.t);
           }
         } else if (tk === 'scaleTracks') {
-          const list = next[tk][bone.id] as ScaleKeyframe[];
+          const list = trackMap[bone.id] as ScaleKeyframe[];
           const idx = list.findIndex((k) => Math.abs(k.t - t) < 0.03);
           const item: ScaleKeyframe = {
             t,
@@ -599,18 +634,20 @@ function handleRpc(method: string, params: Record<string, unknown> = {}): unknow
       let removed = 0;
 
       for (const tk of targetTracks) {
-        const boneIds = targetBone ? [targetBone.id] : Object.keys(next[tk]);
+        const trackMap = next[tk];
+        if (!trackMap) continue;
+        const boneIds = targetBone ? [targetBone.id] : Object.keys(trackMap);
         for (const bid of boneIds) {
-          const list = next[tk][bid];
+          const list = trackMap[bid];
           if (!list) continue;
           const prevLen = list.length;
           if (targetT === null) {
-            delete next[tk][bid];
+            delete trackMap[bid];
             removed += prevLen;
           } else {
             const kept = (list as Array<{ t: number }>).filter((k) => Math.abs(k.t - targetT) > 0.04);
             removed += prevLen - kept.length;
-            next[tk][bid] = kept as never;
+            trackMap[bid] = kept as never;
           }
         }
       }
@@ -1091,6 +1128,39 @@ function handleRpc(method: string, params: Record<string, unknown> = {}): unknow
         createdIds: created.map((b) => b.id),
         rig: serializeRigState(),
       };
+    }
+
+    // VFX Tools
+    case 'list_vfx_presets':
+      return VFX_PRESETS.map((p) => ({
+        id: p.id,
+        label: p.label,
+        defaultName: p.defaultName,
+        color: p.color,
+      }));
+
+    case 'add_vfx_preset': {
+      const presetId = String(params.presetId) as VfxPresetId;
+      const target = params.boneId ? resolveBone(s.bones, String(params.boneId)).id : s.selectedBoneId;
+      const createdId = s.addVfxPreset(presetId, target, Boolean(params.asChild), {
+        startTime: params.startTime !== undefined ? Number(params.startTime) : undefined,
+        color: params.color ? String(params.color) : undefined,
+      });
+      if (!createdId) throw new Error(`Unknown VFX preset "${presetId}". Call list_vfx_presets first.`);
+      return { boneId: createdId, rig: serializeRigState() };
+    }
+
+    case 'update_bone_vfx': {
+      const bone = resolveBone(s.bones, String(params.boneId));
+      s.pushHistory();
+      s.updateBoneFx(bone.id, {
+        opacity: params.opacity !== undefined ? Number(params.opacity) : undefined,
+        tint: params.tint !== undefined ? (params.tint === null ? null : String(params.tint)) : undefined,
+        tintStrength: params.tintStrength !== undefined ? Number(params.tintStrength) : undefined,
+        blendMode: params.blendMode ? (String(params.blendMode) as BoneBlendMode) : undefined,
+        vfx: params.vfx as BoneVfxConfig | undefined,
+      });
+      return serializeRigState();
     }
 
     default:

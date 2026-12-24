@@ -194,15 +194,19 @@ server.tool(
 
 const keyframeSchema = z.object({
   track: z
-    .enum(['rot', 'pos', 'scale', 'len', 'z', 'tracks', 'posTracks', 'scaleTracks', 'lenTracks', 'zTracks'])
-    .describe('Track type: rot (degrees), pos (x,y px), scale (sx,sy), len (px), z (layer order).'),
+    .enum([
+      'rot', 'pos', 'scale', 'len', 'z', 'alpha', 'tint', 'sprite',
+      'tracks', 'posTracks', 'scaleTracks', 'lenTracks', 'zTracks', 'alphaTracks', 'tintTracks', 'spriteTracks',
+    ])
+    .describe('Track type: rot (deg), pos (x,y), scale (sx,sy), len (px), z (order), alpha (0..1), tint (0..1 flash), sprite (spriteId swap).'),
   boneId: z.string().describe('Bone ID or exact bone name (e.g. "upper_arm_r" or "UpperArm_R").'),
   t: z.number().min(0).max(30).describe('Timestamp in seconds (snapped to 0.05s grid).'),
-  v: z.number().optional().describe('Value for rot (deg), len (px), or z.'),
+  v: z.number().optional().describe('Value for rot (deg), len (px), z, alpha (0..1), or tint (0..1).'),
   x: z.number().optional().describe('X value for pos track.'),
   y: z.number().optional().describe('Y value for pos track.'),
-  sx: z.number().optional().describe('Scale X value for scale track.'),
-  sy: z.number().optional().describe('Scale Y value for scale track.'),
+  sx: z.number().min(0.2).max(3).optional().describe('Scale X value for scale track.'),
+  sy: z.number().min(0.2).max(3).optional().describe('Scale Y value for scale track.'),
+  spriteId: z.string().nullable().optional().describe('Slice ID/name (or null to hide) for sprite swap track.'),
 });
 
 server.tool(
@@ -232,7 +236,10 @@ server.tool(
     animId: z.string().optional().describe('Animation ID. Omit for active animation.'),
     boneId: z.string().optional().describe('Optional bone ID or name to clear.'),
     track: z
-      .enum(['rot', 'pos', 'scale', 'len', 'z', 'tracks', 'posTracks', 'scaleTracks', 'lenTracks', 'zTracks'])
+      .enum([
+        'rot', 'pos', 'scale', 'len', 'z', 'alpha', 'tint', 'sprite',
+        'tracks', 'posTracks', 'scaleTracks', 'lenTracks', 'zTracks', 'alphaTracks', 'tintTracks', 'spriteTracks',
+      ])
       .optional()
       .describe('Optional track type. Omit to clear all tracks for the bone.'),
     t: z.number().optional().describe('Optional timestamp (within 0.04s tolerance) to remove.'),
@@ -738,6 +745,64 @@ server.tool(
   async (params) => {
     try {
       return textResult(await invokeBrowser('build_rig_from_slices', params));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+// ---------------------------------------------------------------------------
+// VFX Tools
+// ---------------------------------------------------------------------------
+
+server.tool(
+  'list_vfx_presets',
+  'List available built-in VFX presets (slash_arc, impact_burst, dust_puff, shockwave, energy_aura, sparks).',
+  {},
+  async () => {
+    try {
+      return textResult(await invokeBrowser('list_vfx_presets'));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'add_vfx_preset',
+  'Attach a built-in VFX preset to a bone (slash_arc attaches trail directly; particle/ring presets spawn a child emitter bone so the sprite body stays opaque).',
+  {
+    presetId: z
+      .enum(['slash_arc', 'impact_burst', 'dust_puff', 'shockwave', 'energy_aura', 'sparks'])
+      .describe('VFX preset ID.'),
+    boneId: z.string().optional().describe('Target bone ID or name (defaults to selected bone).'),
+    asChild: z.boolean().optional().describe('Force creating a child emitter bone even for slash_arc.'),
+    startTime: z.number().min(0).max(30).optional().describe('Burst/ring start time in seconds.'),
+    color: z.string().optional().describe('Optional hex color override (e.g. "#38bdf8").'),
+  },
+  async (params) => {
+    try {
+      return textResult(await invokeBrowser('add_vfx_preset', params));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'update_bone_vfx',
+  'Configure bone opacity, tint/hit-flash color & strength, blendMode (normal/additive/screen), and trail/particles/ring VFX configs.',
+  {
+    boneId: z.string().describe('Target bone ID or name.'),
+    opacity: z.number().min(0).max(1).optional(),
+    tint: z.string().nullable().optional().describe('Hex tint color (e.g. "#ffffff") or null to clear.'),
+    tintStrength: z.number().min(0).max(1).optional(),
+    blendMode: z.enum(['normal', 'additive', 'screen']).optional(),
+    vfx: z.record(z.any()).optional().describe('Partial BoneVfxConfig object ({ trail?, particles?, ring? }).'),
+  },
+  async (params) => {
+    try {
+      return textResult(await invokeBrowser('update_bone_vfx', params));
     } catch (err) {
       return errorResult(err);
     }

@@ -16,10 +16,16 @@ import {
 } from '../engine/hierarchy';
 import { clamp, computePoseForTime, getPlayEnd, normalizeDeg } from '../engine/math';
 import {
+  VFX_PRESETS,
+  type VfxPresetId,
+} from '../engine/vfx';
+import {
   ALL_TRACK_KEYS,
   type AnimationClip,
   type Bone,
+  type BoneBlendMode,
   type BoneContextMenuState,
+  type BoneVfxConfig,
   type ClipboardKeyEntry,
   type EasingMode,
   type EditorMode,
@@ -51,6 +57,9 @@ function loadInitialAnimations(): Record<string, AnimationClip> {
             scaleTracks: data.scaleTracks || {},
             lenTracks: data.lenTracks || {},
             zTracks: data.zTracks || {},
+            alphaTracks: data.alphaTracks || {},
+            tintTracks: data.tintTracks || {},
+            spriteTracks: data.spriteTracks || {},
           };
         }
       });
@@ -97,11 +106,14 @@ export function applyPoseToBones(
       scaleY: p.scaleY,
       length: p.length,
       z: p.z,
+      opacity: p.opacity,
+      tintStrength: p.tintStrength,
+      spriteId: p.spriteId,
     };
   });
 }
 
-function getDefaultPayloadForTrack(b: Bone, track: TrackKey): Record<string, number> {
+function getDefaultPayloadForTrack(b: Bone, track: TrackKey): Record<string, number | string | null> {
   if (track === 'tracks') return { v: Math.round(b.restRot) };
   if (track === 'posTracks') return { x: Math.round(b.restX), y: Math.round(b.restY) };
   if (track === 'scaleTracks') {
@@ -111,7 +123,10 @@ function getDefaultPayloadForTrack(b: Bone, track: TrackKey): Record<string, num
     };
   }
   if (track === 'lenTracks') return { v: Math.round(b.restLength ?? b.length) };
-  return { v: Math.round(b.restZ ?? 0) };
+  if (track === 'zTracks') return { v: Math.round(b.restZ ?? 0) };
+  if (track === 'alphaTracks') return { v: Number((b.restOpacity ?? b.opacity ?? 1).toFixed(2)) };
+  if (track === 'tintTracks') return { v: Number((b.restTintStrength ?? b.tintStrength ?? 0).toFixed(2)) };
+  return { spriteId: b.restSpriteId !== undefined ? b.restSpriteId : b.spriteId };
 }
 
 function upsertKeyInAnim(
@@ -119,11 +134,11 @@ function upsertKeyInAnim(
   track: TrackKey,
   bid: string,
   time: number,
-  payload: Record<string, number>,
-  defaultAtZero?: Record<string, number>,
+  payload: Record<string, number | string | null>,
+  defaultAtZero?: Record<string, number | string | null>,
 ): { anim: AnimationClip; addedZero: boolean } {
   const rt = Math.round(time * 20) / 20;
-  const trackMap = anim[track] || {};
+  const trackMap = (anim[track] || {}) as Record<string, Array<{ t: number }>>;
   const prevList = trackMap[bid] || [];
   const nextList = prevList.map((k) => ({ ...k }));
   let addedZero = false;
@@ -265,6 +280,23 @@ export interface EditorState {
   selectAllBones: () => void;
   setBonesLive: (bones: Bone[]) => void;
   replaceBonesWithHistory: (bones: Bone[], nextCounter?: number, toastMsg?: string, switchToRig?: boolean) => void;
+  updateBoneFx: (
+    boneId: string,
+    patch: {
+      opacity?: number;
+      tint?: string | null;
+      tintStrength?: number;
+      blendMode?: BoneBlendMode;
+      vfx?: BoneVfxConfig;
+      setRest?: boolean;
+    },
+  ) => void;
+  addVfxPreset: (
+    presetId: VfxPresetId,
+    targetBoneId?: string | null,
+    asChild?: boolean,
+    opts?: { startTime?: number; color?: string },
+  ) => string | null;
   setChainParentId: (id: string | null) => void;
   setParentSourceId: (id: string | null) => void;
   setParentHoverId: (id: string | null) => void;
@@ -303,7 +335,13 @@ export interface EditorState {
   setSelectedKeys: (keys: string[]) => void;
   toggleSelectKey: (kId: string) => void;
   selectAllKeys: () => void;
-  recordBoneTrack: (track: TrackKey, boneId: string, t: number, payload: Record<string, number>, silent?: boolean) => void;
+  recordBoneTrack: (
+    track: TrackKey,
+    boneId: string,
+    t: number,
+    payload: Record<string, number | string | null>,
+    silent?: boolean,
+  ) => void;
   addPoseKeyForSelected: () => void;
   deleteSelectedKeyframes: () => void;
   copySelectedKeyframes: (silent?: boolean) => boolean;
@@ -715,7 +753,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({
       bones: s.bones.map((bn) =>
         bn.id === boneId
-          ? { ...bn, spriteId: sl.id, builtinPart: null, name: renameBone ? sl.name : bn.name }
+          ? { ...bn, spriteId: sl.id, restSpriteId: sl.id, builtinPart: null, name: renameBone ? sl.name : bn.name }
           : bn,
       ),
     });
@@ -767,6 +805,110 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     });
     if (toastMsg) s.showToast(toastMsg);
   },
+
+  updateBoneFx: (boneId, patch) => {
+    const s = get();
+    const updateRest = patch.setRest ?? s.mode === 'rig';
+    set({
+      bones: s.bones.map((b) => {
+        if (b.id !== boneId) return b;
+        const next: Bone = { ...b };
+        if (patch.opacity !== undefined) {
+          next.opacity = clamp(patch.opacity, 0, 1);
+          if (updateRest) next.restOpacity = next.opacity;
+        }
+        if (patch.tint !== undefined) next.tint = patch.tint;
+        if (patch.tintStrength !== undefined) {
+          next.tintStrength = clamp(patch.tintStrength, 0, 1);
+          if (updateRest) next.restTintStrength = next.tintStrength;
+        }
+        if (patch.blendMode !== undefined) next.blendMode = patch.blendMode;
+        if (patch.vfx !== undefined) {
+          next.vfx = {
+            ...b.vfx,
+            ...patch.vfx,
+          };
+        }
+        return next;
+      }),
+    });
+  },
+
+  addVfxPreset: (presetId, targetBoneId, asChild = false, opts) => {
+    const preset = VFX_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return null;
+    const s = get();
+    const startTime = opts?.startTime !== undefined ? Math.max(0, Math.round(opts.startTime * 20) / 20) : Math.round(s.time * 20) / 20;
+    const seed = Math.floor(Math.random() * 900000) + 1000;
+    const cfg = preset.createVfx(startTime, seed);
+    if (opts?.color) {
+      if (cfg.vfx.trail) cfg.vfx.trail.color = opts.color;
+      if (cfg.vfx.particles) cfg.vfx.particles.colorStart = opts.color;
+      if (cfg.vfx.ring) cfg.vfx.ring.color = opts.color;
+    }
+
+    const resolvedTarget = targetBoneId !== undefined ? targetBoneId : s.selectedBoneId;
+    const targetBone = resolvedTarget ? buildBoneMap(s.bones)[resolvedTarget] : undefined;
+
+    s.pushHistory();
+
+    // Slash Arc naturally attaches directly to the swinging bone without altering its sprite blend mode.
+    if (targetBone && !asChild && preset.id === 'slash_arc') {
+      set({
+        bones: s.bones.map((b) =>
+          b.id === targetBone.id
+            ? { ...b, vfx: { ...b.vfx, ...cfg.vfx } }
+            : b,
+        ),
+        selectedBoneId: targetBone.id,
+        selectedBoneIds: [targetBone.id],
+      });
+      s.showToast(`+ ${preset.label} → ${targetBone.name}`);
+      return targetBone.id;
+    }
+
+    // Spawn a dedicated child VFX emitter bone when target already has sprite/builtin art (so body stays opaque/normal).
+    const id = `vfx_${s.boneCounter}`;
+    const name = `${preset.defaultName}_${s.boneCounter}`;
+    const lx = targetBone ? Math.round(Math.cos(targetBone.tipAngle) * targetBone.length) : 0;
+    const ly = targetBone ? Math.round(Math.sin(targetBone.tipAngle) * targetBone.length) : 0;
+    const newBone: Bone = {
+      id,
+      name,
+      parent: targetBone ? targetBone.id : null,
+      restX: lx,
+      restY: ly,
+      x: lx,
+      y: ly,
+      length: 0,
+      restLength: 0,
+      tipAngle: -Math.PI / 2,
+      restRot: 0,
+      rot: 0,
+      restScaleX: 1,
+      restScaleY: 1,
+      scaleX: 1,
+      scaleY: 1,
+      z: 10,
+      restZ: 10,
+      visible: true,
+      builtinPart: null,
+      spriteId: null,
+      blendMode: cfg.blendMode,
+      opacity: 1,
+      restOpacity: 1,
+      vfx: cfg.vfx,
+    };
+    set({
+      bones: [...s.bones, newBone],
+      boneCounter: s.boneCounter + 1,
+      selectedBoneId: id,
+      selectedBoneIds: [id],
+    });
+    s.showToast(`+ ${preset.label}`);
+    return id;
+  },
+
   setChainParentId: (chainParentId) => set({ chainParentId }),
   setParentSourceId: (parentSourceId) => set({ parentSourceId }),
   setParentHoverId: (parentHoverId) => set({ parentHoverId }),
@@ -1328,9 +1470,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     s.pushHistory();
     const selSet = new Set(s.selectedKeys);
     ALL_TRACK_KEYS.forEach((track) => {
-      if (!anim[track]) return;
-      Object.keys(anim[track]).forEach((bid) => {
-        anim[track][bid] = anim[track][bid].filter((k) => !selSet.has(`${bid}|${k.t.toFixed(2)}`)) as never;
+      const map = anim[track];
+      if (!map) return;
+      Object.keys(map).forEach((bid) => {
+        map[bid] = map[bid].filter((k) => !selSet.has(`${bid}|${k.t.toFixed(2)}`)) as never;
       });
     });
     const nextAnims = { ...s.animations, [s.currentAnimId]: anim };
@@ -1406,15 +1549,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const nextSel = new Set<string>();
     entries.forEach((e) => {
       if (!anim[e.track]) anim[e.track] = {};
-      if (!anim[e.track][e.boneId]) anim[e.track][e.boneId] = [];
+      const trackMap = anim[e.track] as unknown as Record<string, Array<Record<string, unknown>>>;
+      if (!trackMap[e.boneId]) trackMap[e.boneId] = [];
       const nt = clamp(Math.round((startT + e.dt) * 20) / 20, 0, anim.duration);
-      const list = anim[e.track][e.boneId] as unknown as Array<Record<string, number>>;
-      const exIdx = list.findIndex((k) => Math.abs(k.t - nt) < 0.03);
-      const payload = { ...(JSON.parse(JSON.stringify(e.data)) as Record<string, number>), t: nt };
+      const list = trackMap[e.boneId];
+      const exIdx = list.findIndex((k) => Math.abs((k.t as number) - nt) < 0.03);
+      const payload = { ...(JSON.parse(JSON.stringify(e.data)) as Record<string, unknown>), t: nt };
       if (exIdx >= 0) list[exIdx] = payload;
       else {
         list.push(payload);
-        list.sort((a, b) => a.t - b.t);
+        list.sort((a, b) => (a.t as number) - (b.t as number));
       }
       nextSel.add(`${e.boneId}|${nt.toFixed(2)}`);
     });

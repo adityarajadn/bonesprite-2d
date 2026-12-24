@@ -3,6 +3,7 @@ import { buildBoneMap, solveChainIK } from '../engine/hierarchy';
 import { clamp } from '../engine/math';
 import { runtimeRefs } from '../engine/runtimeRefs';
 import { useEditorStore } from '../store/useEditorStore';
+import { BoneVfxSection } from './BoneVfxSection';
 
 type NumProp = 'posX' | 'posY' | 'rot' | 'z' | 'scaleX' | 'scaleY' | 'scaleZ' | 'boneLen';
 
@@ -371,6 +372,8 @@ export function InspectorPanel() {
           </div>
           {renderField({ prop: 'z', id: 'zNum', label: 'Z', step: 1, value: b?.z ?? 0, defVal: 0, min: -999, max: 999 }, keyZ, 'Sprite Order')}
         </div>
+
+        {b && <BoneVfxSection bone={b} />}
       </div>
     </aside>
   );

@@ -21,6 +21,7 @@ import {
 } from '../engine/renderer';
 import { runtimeRefs } from '../engine/runtimeRefs';
 import { useEditorStore } from '../store/useEditorStore';
+import { VfxPresetPopover } from './VfxPresetPopover';
 import type { Bone, HistorySnapshot, ViewportTool, WorldTransform } from '../types/editor';
 
 interface DragItem {
@@ -256,6 +257,9 @@ export function Viewport2D() {
       dragTargetY: dragRef.current?.targetY ?? 0,
       dragAccumDeg: dragRef.current?.accumDeg ?? 0,
       drawGizmoFlag: true,
+      anim: s.mode === 'animate' ? curAnim : null,
+      time: s.time,
+      easing: s.easing,
     });
     runtimeRefs.lastWorld = world;
 
@@ -1017,6 +1021,7 @@ export function Viewport2D() {
           <button type="button" className="btn btn-sm" onClick={() => toggleFlag('showGizmo')}>
             Gizmo: {showGizmo ? 'ON' : 'OFF'}
           </button>
+          <VfxPresetPopover />
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--muted-foreground)' }}>
           <span className="mono">{Math.round(zoom * 100)}%</span>

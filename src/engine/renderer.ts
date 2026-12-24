@@ -19,6 +19,12 @@ import {
   isDescendant,
 } from './hierarchy';
 import { clamp, computePoseForTime, distToSeg, getPlayEnd } from './math';
+import {
+  blendModeToCanvasOp,
+  drawBoneParticles,
+  drawBoneRing,
+  drawBoneTrail,
+} from './vfx';
 
 export const AXIS_X = '#ef4444';
 export const AXIS_Y = '#22c55e';
@@ -186,9 +192,13 @@ export interface DrawCharacterOpts {
   dragTargetY?: number;
   dragAccumDeg?: number;
   drawGizmoFlag?: boolean;
+  anim?: AnimationClip | null;
+  time?: number;
+  easing?: EasingMode;
 }
 
 let onionOffscreen: HTMLCanvasElement | null = null;
+let tintOffscreen: HTMLCanvasElement | null = null;
 
 /**
  * Renders a pose silhouette tinted cleanly in red (previous) or blue (next)
@@ -228,6 +238,7 @@ export function drawTintedGhost(
     isGhost: false,
     showBones: false,
     drawGizmoFlag: false,
+    anim: null,
   });
 
   octx.globalCompositeOperation = 'source-atop';
@@ -272,14 +283,17 @@ export function drawCharacter(
     dragTargetY = 0,
     dragAccumDeg = 0,
     drawGizmoFlag = false,
+    anim = null,
+    time = 0,
+    easing = 'easeInOut',
   } = opts;
 
   const world = computeWorldTransforms(bones, rootX, rootY, scaleFactor, poseOverride);
   const sMap: Record<string, SpriteSlice> = {};
   for (const s of slices) sMap[s.id] = s;
   const selSet = new Set(selectedIds);
-  const primaryColor = getThemeColor('--primary', '#3b82f6');
-  const boneLineColor = getThemeColor('--foreground', '#f1f5f9');
+  const primaryColor = getThemeColor('--primary', '#478cbf');
+  const boneLineColor = getThemeColor('--foreground', '#e2e7f0');
 
   // Layer order: driven purely by Sprite Order (z) — higher value renders on top.
   const sorted = bones
@@ -287,23 +301,82 @@ export function drawCharacter(
     .sort((a, b) => a.z - b.z || a.idx - b.idx)
     .map((entry) => entry.bone);
 
+  // Draw motion trail ribbons behind sprites when animation context is available.
+  if (!isGhost && anim) {
+    for (const b of sorted) {
+      if (!b.visible || !b.vfx?.trail?.enabled) continue;
+      const op = clamp(poseOverride?.[b.id]?.opacity ?? b.opacity ?? 1, 0, 1);
+      if (op <= 0.01) continue;
+      drawBoneTrail(ctx, bones, anim, time, easing, b, b.vfx.trail, rootX, rootY, scaleFactor, op);
+    }
+  }
+
   for (const b of sorted) {
     if (!b.visible || !world[b.id]) continue;
     const t = world[b.id];
-    ctx.save();
-    ctx.translate(t.x, t.y);
-    ctx.rotate(t.angle);
-    ctx.scale(t.sx, t.sy);
-    if (b.spriteId && sMap[b.spriteId]) {
-      const s = sMap[b.spriteId];
-      if (isGhost) ctx.globalAlpha = 0.25;
-      if (s.rotation) ctx.rotate((s.rotation * Math.PI) / 180);
-      if (s.scaleX !== 1 || s.scaleY !== 1) ctx.scale(s.scaleX, s.scaleY);
-      ctx.drawImage(sheetCanvas, s.x, s.y, s.w, s.h, -s.w * s.pivotX, -s.h * s.pivotY, s.w, s.h);
-    } else if (b.builtinPart) {
-      drawBuiltinPart(ctx, b.builtinPart, isGhost, primaryColor);
+    const po = poseOverride?.[b.id];
+    const op = isGhost ? 0.25 : clamp(po?.opacity ?? b.opacity ?? 1, 0, 1);
+    const activeSpriteId = po ? po.spriteId : b.spriteId;
+    const tintStr = !isGhost && b.tint ? clamp(po?.tintStrength ?? b.tintStrength ?? 0, 0, 1) : 0;
+
+    if (op > 0.005) {
+      const renderPart = (targetCtx: CanvasRenderingContext2D) => {
+        if (activeSpriteId && sMap[activeSpriteId]) {
+          const s = sMap[activeSpriteId];
+          if (s.rotation) targetCtx.rotate((s.rotation * Math.PI) / 180);
+          if (s.scaleX !== 1 || s.scaleY !== 1) targetCtx.scale(s.scaleX, s.scaleY);
+          targetCtx.drawImage(sheetCanvas, s.x, s.y, s.w, s.h, -s.w * s.pivotX, -s.h * s.pivotY, s.w, s.h);
+        } else if (b.builtinPart && !po?.spriteId) {
+          drawBuiltinPart(targetCtx, b.builtinPart, isGhost, primaryColor);
+        }
+      };
+
+      const hasArt = !!((activeSpriteId && sMap[activeSpriteId]) || (b.builtinPart && !po?.spriteId));
+      if (hasArt) {
+        ctx.save();
+        if (!isGhost) ctx.globalCompositeOperation = blendModeToCanvasOp(b.blendMode);
+        ctx.globalAlpha = op;
+        if (tintStr > 0.01 && b.tint) {
+          // Composite bone silhouette onto reusable scratch canvas so tint/hit-flash never bleeds.
+          const pad = 220;
+          if (!tintOffscreen) tintOffscreen = document.createElement('canvas');
+          if (tintOffscreen.width !== pad || tintOffscreen.height !== pad) {
+            tintOffscreen.width = pad;
+            tintOffscreen.height = pad;
+          }
+          const tctx = tintOffscreen.getContext('2d')!;
+          tctx.setTransform(1, 0, 0, 1, 0, 0);
+          tctx.globalCompositeOperation = 'source-over';
+          tctx.globalAlpha = 1;
+          tctx.clearRect(0, 0, pad, pad);
+          tctx.save();
+          tctx.translate(pad / 2, pad / 2);
+          tctx.rotate(t.angle);
+          tctx.scale(t.sx, t.sy);
+          renderPart(tctx);
+          tctx.restore();
+          tctx.globalCompositeOperation = 'source-atop';
+          tctx.fillStyle = b.tint;
+          tctx.globalAlpha = tintStr;
+          tctx.fillRect(0, 0, pad, pad);
+          tctx.globalCompositeOperation = 'source-over';
+          tctx.globalAlpha = 1;
+          ctx.drawImage(tintOffscreen, t.x - pad / 2, t.y - pad / 2);
+        } else {
+          ctx.translate(t.x, t.y);
+          ctx.rotate(t.angle);
+          ctx.scale(t.sx, t.sy);
+          renderPart(ctx);
+        }
+        ctx.restore();
+      }
     }
-    ctx.restore();
+
+    // Draw deterministic VFX particles and expanding shockwave rings anchored to this bone.
+    if (!isGhost && op > 0.005) {
+      if (b.vfx?.ring?.enabled) drawBoneRing(ctx, t, time, b.vfx.ring, scaleFactor, op);
+      if (b.vfx?.particles?.enabled) drawBoneParticles(ctx, t, time, b.vfx.particles, scaleFactor, op);
+    }
   }
 
   if (showBones && !isGhost) {
@@ -607,8 +680,9 @@ function computeCharacterBounds(
     if (!b.visible) continue;
     const t = world[b.id];
     if (!t) continue;
-    if (b.spriteId && sMap[b.spriteId]) {
-      const s = sMap[b.spriteId];
+    const activeSpriteId = poseOverride[b.id]?.spriteId ?? b.spriteId;
+    if (activeSpriteId && sMap[activeSpriteId]) {
+      const s = sMap[activeSpriteId];
       const x0 = -s.w * s.pivotX;
       const y0 = -s.h * s.pivotY;
       includeRect(
@@ -621,9 +695,33 @@ function computeCharacterBounds(
         s.scaleX ?? 1,
         s.scaleY ?? 1,
       );
-    } else if (b.builtinPart) {
+    } else if (b.builtinPart && !poseOverride[b.id]?.spriteId) {
       const [x0, y0, x1, y1] = BUILTIN_PART_BOUNDS[b.builtinPart];
       includeRect(t, x0, y0, x1, y1);
+    }
+
+    if (b.vfx?.ring?.enabled) {
+      const r = b.vfx.ring.radiusEnd + b.vfx.ring.thickness;
+      if (t.x - r < minX) minX = t.x - r;
+      if (t.y - r < minY) minY = t.y - r;
+      if (t.x + r > maxX) maxX = t.x + r;
+      if (t.y + r > maxY) maxY = t.y + r;
+    }
+    if (b.vfx?.particles?.enabled) {
+      const p = b.vfx.particles;
+      const spread = p.speed * p.lifetime * 0.65 + Math.max(p.sizeStart, p.sizeEnd);
+      const gravY = 0.5 * p.gravity * p.lifetime * p.lifetime;
+      if (t.x - spread < minX) minX = t.x - spread;
+      if (t.x + spread > maxX) maxX = t.x + spread;
+      if (t.y - spread + Math.min(0, gravY) < minY) minY = t.y - spread + Math.min(0, gravY);
+      if (t.y + spread + Math.max(0, gravY) > maxY) maxY = t.y + spread + Math.max(0, gravY);
+    }
+    if (b.vfx?.trail?.enabled) {
+      const pad = b.vfx.trail.width + 24;
+      if (t.x - pad < minX) minX = t.x - pad;
+      if (t.y - pad < minY) minY = t.y - pad;
+      if (t.x + pad > maxX) maxX = t.x + pad;
+      if (t.y + pad > maxY) maxY = t.y + pad;
     }
   }
 
@@ -717,6 +815,9 @@ export function renderSpriteSheetToCanvas(
       poseOverride: pose,
       showBones: false,
       drawGizmoFlag: false,
+      anim,
+      time: t,
+      easing,
     });
     ctx.restore();
 

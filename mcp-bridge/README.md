@@ -62,7 +62,7 @@ Browser memblokir `ws://` dari halaman `https://` (Mixed Content). Gunakan Cloud
 - Endpoint internal `/rpc` (untuk komunikasi AI ↔ bridge) **selalu terkunci ke `127.0.0.1`** dan otomatis menolak (`403`) request yang mengandung header `Cf-Connecting-Ip`, `Cf-Ray`, `X-Forwarded-For`, atau `Origin`.
 - Mode Cloudflare Tunnel (`start-cloudflare.mjs`) otomatis membuat **token acak sekali pakai** (`?token=...`) sehingga tab luar yang tidak tahu token akan ditolak (`401`).
 
-## Daftar Tool MCP (35 Tool)
+## Daftar Tool MCP (38 Tool)
 
 ### Navigasi & Slicing (Sprite Editor)
 | Tool | Fungsi |
@@ -89,17 +89,24 @@ Browser memblokir `ws://` dari halaman `https://` (Mixed Content). Gunakan Cloud
 | `delete_bone` | Hapus bone beserta subtree-nya |
 | `clear_rig` / `load_demo_rig` | Kosongkan rig / pulihkan Demo Robot |
 
+### VFX (Trail, Particles, Ring, Blend & Sprite Swap)
+| Tool | Fungsi |
+| --- | --- |
+| `list_vfx_presets` | Daftar preset VFX (`slash_arc`, `impact_burst`, `dust_puff`, `shockwave`, `energy_aura`, `sparks`) |
+| `add_vfx_preset` | Pasang preset VFX langsung ke bone (atau spawn child emitter bone) |
+| `update_bone_vfx` | Atur `opacity`, `tint`, `tintStrength`, `blendMode` (`normal`/`additive`/`screen`), serta config `trail`/`particles`/`ring` |
+
 ### Animasi, IK, & Preview
 | Tool | Fungsi |
 | --- | --- |
 | `get_status` | Cek status koneksi, mode, animasi aktif, playhead, jumlah bone |
 | `get_rig` | Baca hierarki lengkap bone, sprite terpasang, rest pose, rotasi, panjang, koordinat world & tip |
 | `list_animations` | Daftar semua klip animasi & jumlah keyframe |
-| `get_animation` | Baca semua track keyframe (`tracks`, `posTracks`, `scaleTracks`, `lenTracks`, `zTracks`) |
+| `get_animation` | Baca semua track keyframe (`tracks`, `posTracks`, `scaleTracks`, `lenTracks`, `zTracks`, `alphaTracks`, `tintTracks`, `spriteTracks`) |
 | `create_animation` | Buat klip animasi baru & aktifkan |
 | `delete_animation` | Hapus klip animasi kustom |
 | `set_animation_timing` | Atur `duration` & batas playback `playEnd` |
-| `set_keyframes` | Batch tambah/update keyframe (mendukung Undo & `localStorage`) |
+| `set_keyframes` | Batch tambah/update keyframe termasuk `alpha`, `tint`, dan `sprite` swap (Undo & `localStorage`) |
 | `delete_keyframes` | Hapus keyframe berdasarkan bone / track / timestamp |
 | `set_pose_at_time` | Geser playhead ke detik `t` & kembalikan koordinat world |
 | `apply_ik_target` | Gerakkan bone memakai coupled full-chain FABRIK + opsional rekam keyframe |

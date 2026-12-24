@@ -201,6 +201,9 @@ export function TimelinePanel() {
         scaleTracks: {},
         lenTracks: {},
         zTracks: {},
+        alphaTracks: {},
+        tintTracks: {},
+        spriteTracks: {},
       };
 
       let dt = 0;
@@ -472,6 +475,9 @@ export function TimelinePanel() {
               (anim.scaleTracks[b.id] || []).forEach((k) => merged.set(k.t.toFixed(2), { t: k.t, extra: true }));
               (anim.lenTracks?.[b.id] || []).forEach((k) => merged.set(k.t.toFixed(2), { t: k.t, extra: true }));
               (anim.zTracks?.[b.id] || []).forEach((k) => merged.set(k.t.toFixed(2), { t: k.t, extra: true }));
+              (anim.alphaTracks?.[b.id] || []).forEach((k) => merged.set(k.t.toFixed(2), { t: k.t, extra: true }));
+              (anim.tintTracks?.[b.id] || []).forEach((k) => merged.set(k.t.toFixed(2), { t: k.t, extra: true }));
+              (anim.spriteTracks?.[b.id] || []).forEach((k) => merged.set(k.t.toFixed(2), { t: k.t, extra: true }));
 
               return (
                 <div key={b.id} data-bone-id={b.id} className={`tl-row ${isSel ? 'selected' : ''}`}>
