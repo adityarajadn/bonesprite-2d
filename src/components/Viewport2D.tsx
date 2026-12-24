@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   buildBoneMap,
   getAncestorChain,
@@ -13,6 +13,7 @@ import { clamp, computePoseForTime, getPlayEnd, normalizeDeg, snapAngle, snapOrt
 import {
   drawCharacter,
   drawTag,
+  drawTintedGhost,
   getThemeColor,
   hitTestBone,
   hitTestBoneTip,
@@ -88,6 +89,9 @@ export function Viewport2D() {
   const showBones = useEditorStore((s) => s.showBones);
   const showGizmo = useEditorStore((s) => s.showGizmo);
   const showOnion = useEditorStore((s) => s.showOnion);
+  const onionPrev = useEditorStore((s) => s.onionPrev);
+  const onionNext = useEditorStore((s) => s.onionNext);
+  const onionStep = useEditorStore((s) => s.onionStep);
   const ikLock = useEditorStore((s) => s.ikLock);
   const zoom = useEditorStore((s) => s.zoom);
   const activeTool = useEditorStore((s) => s.activeTool);
@@ -103,6 +107,16 @@ export function Viewport2D() {
   const parentSourceId = useEditorStore((s) => s.parentSourceId);
 
   const toggleFlag = useEditorStore((s) => s.toggleFlag);
+  const setOnionSettings = useEditorStore((s) => s.setOnionSettings);
+  const [onionPopPos, setOnionPopPos] = useState<{ left: number; top: number } | null>(null);
+  const onionBtnRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!onionPopPos) return;
+    const close = () => setOnionPopPos(null);
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, [onionPopPos]);
   const resetView = useEditorStore((s) => s.resetView);
   const setActiveTool = useEditorStore((s) => s.setActiveTool);
   const setChainParentId = useEditorStore((s) => s.setChainParentId);
@@ -175,18 +189,52 @@ export function Viewport2D() {
 
     const curAnim = s.animations[s.currentAnimId];
     if (s.showOnion && s.mode === 'animate' && curAnim) {
-      drawCharacter(ctx, s.bones, cx, cy, s.zoom, {
-        sheetCanvas: s.sheetCanvas,
-        slices: s.slices,
-        poseOverride: computePoseForTime(s.bones, curAnim, Math.max(0, s.time - 0.16), s.easing),
-        isGhost: true,
-      });
-      drawCharacter(ctx, s.bones, cx, cy, s.zoom, {
-        sheetCanvas: s.sheetCanvas,
-        slices: s.slices,
-        poseOverride: computePoseForTime(s.bones, curAnim, Math.min(curAnim.duration, s.time + 0.16), s.easing),
-        isGhost: true,
-      });
+      const step = clamp(s.onionStep || 0.1, 0.05, 0.5);
+      // Draw farthest frames first so nearer ghost frames stay clearer on top.
+      for (let i = s.onionPrev; i >= 1; i--) {
+        const gt = s.time - i * step;
+        if (gt < -0.001) continue;
+        const alpha = 0.12 + 0.30 * (1 - (i - 1) / Math.max(1, s.onionPrev));
+        drawTintedGhost(
+          ctx,
+          w,
+          h,
+          dpr,
+          s.bones,
+          cx,
+          cy,
+          s.zoom,
+          {
+            sheetCanvas: s.sheetCanvas,
+            slices: s.slices,
+            poseOverride: computePoseForTime(s.bones, curAnim, Math.max(0, gt), s.easing),
+          },
+          '#ef4444',
+          alpha,
+        );
+      }
+      for (let i = s.onionNext; i >= 1; i--) {
+        const gt = s.time + i * step;
+        if (gt > curAnim.duration + 0.001) continue;
+        const alpha = 0.12 + 0.30 * (1 - (i - 1) / Math.max(1, s.onionNext));
+        drawTintedGhost(
+          ctx,
+          w,
+          h,
+          dpr,
+          s.bones,
+          cx,
+          cy,
+          s.zoom,
+          {
+            sheetCanvas: s.sheetCanvas,
+            slices: s.slices,
+            poseOverride: computePoseForTime(s.bones, curAnim, Math.min(curAnim.duration, gt), s.easing),
+          },
+          '#3b82f6',
+          alpha,
+        );
+      }
     }
 
     const world = drawCharacter(ctx, s.bones, cx, cy, s.zoom, {
@@ -935,9 +983,37 @@ export function Viewport2D() {
           >
             IK Lock: {ikLock ? 'ON' : 'OFF'}
           </button>
-          <button type="button" className="btn btn-sm" onClick={() => toggleFlag('showOnion')}>
-            Onion: {showOnion ? 'ON' : 'OFF'}
-          </button>
+          <div className="onion-split">
+            <button
+              id="onionToggleBtn"
+              type="button"
+              className={`btn btn-sm ${showOnion ? 'btn-primary' : ''}`}
+              onClick={() => toggleFlag('showOnion')}
+            >
+              Onion: {showOnion ? 'ON' : 'OFF'}
+            </button>
+            <button
+              ref={onionBtnRef}
+              id="onionSettingsBtn"
+              type="button"
+              className={`btn btn-sm ${showOnion ? 'btn-primary' : ''}`}
+              aria-label="Onion skin settings"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (onionPopPos) {
+                  setOnionPopPos(null);
+                  return;
+                }
+                const r = onionBtnRef.current!.getBoundingClientRect();
+                setOnionPopPos({
+                  left: Math.max(8, Math.min(r.left - 120, window.innerWidth - 218)),
+                  top: r.bottom + 6,
+                });
+              }}
+            >
+              ▾
+            </button>
+          </div>
           <button type="button" className="btn btn-sm" onClick={() => toggleFlag('showGizmo')}>
             Gizmo: {showGizmo ? 'ON' : 'OFF'}
           </button>
@@ -947,6 +1023,75 @@ export function Viewport2D() {
           <button type="button" className="btn btn-sm" onClick={resetView}>Reset View</button>
         </div>
       </div>
+
+      {onionPopPos && (
+        <div
+          id="onionPopover"
+          className="popover-menu onion-popover"
+          style={{ left: onionPopPos.left, top: onionPopPos.top }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="popover-header">Onion Skin</div>
+          <div className="mcp-pop-body">
+            <div className="grid-2">
+              <label className="mocap-field">
+                <span className="insp-label" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: 999, background: '#ef4444', display: 'inline-block' }} />
+                  Prev
+                </span>
+                <input
+                  id="onionPrevInput"
+                  type="number"
+                  min={0}
+                  max={8}
+                  step={1}
+                  className="text-input mono"
+                  value={onionPrev}
+                  onChange={(e) => {
+                    const v = Number.parseInt(e.target.value, 10);
+                    if (!Number.isNaN(v)) setOnionSettings({ onionPrev: v });
+                  }}
+                />
+              </label>
+              <label className="mocap-field">
+                <span className="insp-label" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: 999, background: '#3b82f6', display: 'inline-block' }} />
+                  Next
+                </span>
+                <input
+                  id="onionNextInput"
+                  type="number"
+                  min={0}
+                  max={8}
+                  step={1}
+                  className="text-input mono"
+                  value={onionNext}
+                  onChange={(e) => {
+                    const v = Number.parseInt(e.target.value, 10);
+                    if (!Number.isNaN(v)) setOnionSettings({ onionNext: v });
+                  }}
+                />
+              </label>
+            </div>
+            <label className="mocap-field">
+              <div className="insp-label-row">
+                <span className="insp-label">Step (s)</span>
+                <span className="mono">{onionStep.toFixed(2)}s</span>
+              </div>
+              <input
+                id="onionStepInput"
+                type="range"
+                min={0.05}
+                max={0.5}
+                step={0.05}
+                value={onionStep}
+                onChange={(e) => setOnionSettings({ onionStep: parseFloat(e.target.value) })}
+                style={{ accentColor: 'var(--primary)' }}
+              />
+            </label>
+          </div>
+        </div>
+      )}
 
       <div className="viewport-stage checker-bg">
         <canvas

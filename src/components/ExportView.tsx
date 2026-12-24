@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { clamp } from '../engine/math';
 import { renderSpriteSheetToCanvas } from '../engine/renderer';
 import { useEditorStore } from '../store/useEditorStore';
+
+const MIN_FRAMES = 1;
+const MAX_FRAMES = 30;
 
 export function ExportView() {
   const animations = useEditorStore((s) => s.animations);
@@ -14,7 +18,11 @@ export function ExportView() {
 
   const [animId, setAnimId] = useState(currentAnimId);
   const [frames, setFrames] = useState(8);
+  const [framesDraft, setFramesDraft] = useState('8');
+  const [editingFrames, setEditingFrames] = useState(false);
   const [layout, setLayout] = useState<'grid' | 'strip'>('grid');
+  const [cellMode, setCellMode] = useState<'matchAll' | 'single'>('matchAll');
+  const [previewGrid, setPreviewGrid] = useState(false);
   const [meta, setMeta] = useState({ res: '—', summary: '—', json: '', csv: '' });
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -24,21 +32,56 @@ export function ExportView() {
     const c = canvasRef.current;
     const anim = animations[resolvedAnimId];
     if (!c || !anim) return;
-    const res = renderSpriteSheetToCanvas(c, bones, sheetCanvas, slices, resolvedAnimId, anim, frames, layout, easing);
+    const res = renderSpriteSheetToCanvas(
+      c,
+      bones,
+      sheetCanvas,
+      slices,
+      resolvedAnimId,
+      anim,
+      frames,
+      layout,
+      easing,
+      { drawGuides: previewGrid, cellMode, allAnimations: animations },
+    );
     setMeta({
       res: `${res.sw} × ${res.sh} px`,
-      summary: `${res.cols}×${res.rows} · ${res.fw}×${res.fh}px · ${res.activeDur.toFixed(2)}s / ${anim.duration.toFixed(1)}s`,
+      summary: `${res.cols}×${res.rows} · ${res.fw}×${res.fh}px (1:1) · origin(${res.originX},${res.originY}) · ${res.activeDur.toFixed(2)}s`,
       json: res.jsonPreview,
       csv: res.csvPreview,
     });
-  }, [animations, resolvedAnimId, bones, sheetCanvas, slices, frames, layout, easing]);
+  }, [animations, resolvedAnimId, bones, sheetCanvas, slices, frames, layout, easing, previewGrid, cellMode]);
+
+  const commitFrames = (raw: string) => {
+    const parsed = Number.parseInt(raw, 10);
+    const next = Number.isNaN(parsed) ? frames : clamp(parsed, MIN_FRAMES, MAX_FRAMES);
+    setFrames(next);
+    setFramesDraft(String(next));
+    setEditingFrames(false);
+    return next;
+  };
 
   const downloadPng = () => {
-    const c = canvasRef.current;
-    if (!c) return;
+    const anim = animations[resolvedAnimId];
+    if (!anim) return;
+    const activeFrames = editingFrames ? commitFrames(framesDraft) : frames;
+    // Always export to a fresh offscreen canvas with drawGuides=false so the PNG never contains #0/#1 labels or grid lines.
+    const exportCanvas = document.createElement('canvas');
+    renderSpriteSheetToCanvas(
+      exportCanvas,
+      bones,
+      sheetCanvas,
+      slices,
+      resolvedAnimId,
+      anim,
+      activeFrames,
+      layout,
+      easing,
+      { drawGuides: false, cellMode, allAnimations: animations },
+    );
     const a = document.createElement('a');
     a.download = `spritesheet_${resolvedAnimId}.png`;
-    a.href = c.toDataURL('image/png');
+    a.href = exportCanvas.toDataURL('image/png');
     a.click();
   };
 
@@ -60,8 +103,29 @@ export function ExportView() {
 
         <div className="grid-2">
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontWeight: 600 }}>Frames</span>
-            <input type="number" min={2} max={24} value={frames} onChange={(e) => setFrames(parseInt(e.target.value, 10) || 8)} className="text-input mono" />
+            <span style={{ fontWeight: 600 }}>Frames (1–{MAX_FRAMES})</span>
+            <input
+              id="expFramesInput"
+              type="number"
+              min={MIN_FRAMES}
+              max={MAX_FRAMES}
+              value={editingFrames ? framesDraft : String(frames)}
+              onFocus={() => {
+                setEditingFrames(true);
+                setFramesDraft(String(frames));
+              }}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setFramesDraft(raw);
+                const parsed = Number.parseInt(raw, 10);
+                if (!Number.isNaN(parsed)) setFrames(clamp(parsed, MIN_FRAMES, MAX_FRAMES));
+              }}
+              onBlur={(e) => commitFrames(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+              }}
+              className="text-input mono"
+            />
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <span style={{ fontWeight: 600 }}>Layout</span>
@@ -72,7 +136,30 @@ export function ExportView() {
           </label>
         </div>
 
-        <div className="mono" style={{ padding: 8, borderRadius: 8, background: 'var(--content)', border: '1px solid var(--card-border)', color: 'var(--muted-foreground)' }}>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <span style={{ fontWeight: 600 }}>Cell Size (1:1)</span>
+          <select
+            id="expCellModeSelect"
+            className="select-input"
+            value={cellMode}
+            onChange={(e) => setCellMode(e.target.value as 'matchAll' | 'single')}
+          >
+            <option value="matchAll">Match All Anims (1:1)</option>
+            <option value="single">Fit This Anim (1:1)</option>
+          </select>
+        </label>
+
+        <label className="mocap-check" style={{ color: 'var(--muted-foreground)' }}>
+          <input
+            id="expPreviewGridCheck"
+            type="checkbox"
+            checked={previewGrid}
+            onChange={(e) => setPreviewGrid(e.target.checked)}
+          />
+          <span>Preview Grid</span>
+        </label>
+
+        <div className="mono" style={{ padding: 8, borderRadius: 8, background: 'var(--content)', border: '1px solid var(--card-border)', color: 'var(--muted-foreground)', fontSize: 11 }}>
           {meta.summary}
         </div>
 

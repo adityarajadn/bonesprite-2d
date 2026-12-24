@@ -188,6 +188,61 @@ export interface DrawCharacterOpts {
   drawGizmoFlag?: boolean;
 }
 
+let onionOffscreen: HTMLCanvasElement | null = null;
+
+/**
+ * Renders a pose silhouette tinted cleanly in red (previous) or blue (next)
+ * using an offscreen canvas with source-atop compositing so custom PNG sprites
+ * and built-in vector parts share identical crisp onion-skin tinting.
+ */
+export function drawTintedGhost(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  dpr: number,
+  bones: Bone[],
+  rootX: number,
+  rootY: number,
+  scaleFactor: number,
+  opts: Omit<DrawCharacterOpts, 'isGhost' | 'showBones' | 'drawGizmoFlag'>,
+  tintColor: string,
+  alpha: number,
+): void {
+  const pw = Math.max(1, Math.round(width * dpr));
+  const ph = Math.max(1, Math.round(height * dpr));
+  if (!onionOffscreen) onionOffscreen = document.createElement('canvas');
+  if (onionOffscreen.width !== pw || onionOffscreen.height !== ph) {
+    onionOffscreen.width = pw;
+    onionOffscreen.height = ph;
+  }
+  const octx = onionOffscreen.getContext('2d');
+  if (!octx) return;
+
+  octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  octx.globalCompositeOperation = 'source-over';
+  octx.globalAlpha = 1;
+  octx.clearRect(0, 0, width, height);
+
+  drawCharacter(octx, bones, rootX, rootY, scaleFactor, {
+    ...opts,
+    isGhost: false,
+    showBones: false,
+    drawGizmoFlag: false,
+  });
+
+  octx.globalCompositeOperation = 'source-atop';
+  octx.fillStyle = tintColor;
+  octx.globalAlpha = 0.78;
+  octx.fillRect(0, 0, width, height);
+  octx.globalCompositeOperation = 'source-over';
+  octx.globalAlpha = 1;
+
+  ctx.save();
+  ctx.globalAlpha = clamp(alpha, 0.04, 0.8);
+  ctx.drawImage(onionOffscreen, 0, 0, width, height);
+  ctx.restore();
+}
+
 export function drawCharacter(
   ctx: CanvasRenderingContext2D,
   bones: Bone[],
@@ -472,9 +527,17 @@ export interface SpriteSheetResult {
   rows: number;
   fw: number;
   fh: number;
+  originX: number;
+  originY: number;
   activeDur: number;
   jsonPreview: string;
   csvPreview: string;
+}
+
+export interface RenderSpriteSheetOpts {
+  drawGuides?: boolean;
+  cellMode?: 'matchAll' | 'single';
+  allAnimations?: Record<string, AnimationClip>;
 }
 
 const BUILTIN_PART_BOUNDS: Record<BuiltinPartKey, [number, number, number, number]> = {
@@ -580,35 +643,53 @@ export function renderSpriteSheetToCanvas(
   framesInput: number,
   layout: 'grid' | 'strip',
   easing: EasingMode,
+  opts: RenderSpriteSheetOpts = {},
 ): SpriteSheetResult {
+  const drawGuides = opts.drawGuides ?? false;
+  const cellMode = opts.cellMode ?? 'matchAll';
   const activeDur = getPlayEnd(anim);
-  const frames = clamp(framesInput || 8, 2, 24);
+  const frames = clamp(Math.round(framesInput || 8), 1, 30);
   const poses: Array<{ t: number; pose: Record<string, PoseOverride> }> = [];
+
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
 
-  for (let i = 0; i < frames; i++) {
-    const t = (activeDur * i) / frames;
-    const pose = computePoseForTime(bones, anim, t, easing);
-    poses.push({ t, pose });
-    const bb = computeCharacterBounds(bones, slices, pose);
+  const includeBounds = (bb: { minX: number; minY: number; maxX: number; maxY: number }) => {
     if (bb.minX < minX) minX = bb.minX;
     if (bb.minY < minY) minY = bb.minY;
     if (bb.maxX > maxX) maxX = bb.maxX;
     if (bb.maxY > maxY) maxY = bb.maxY;
+  };
+
+  for (let i = 0; i < frames; i++) {
+    const t = frames === 1 ? 0 : (activeDur * i) / frames;
+    const pose = computePoseForTime(bones, anim, t, easing);
+    poses.push({ t, pose });
+    includeBounds(computeCharacterBounds(bones, slices, pose));
   }
 
-  const rawW = Math.max(1, maxX - minX);
-  const rawH = Math.max(1, maxY - minY);
-  const maxCell = 512;
-  const safety = 4; // 2px safety margin inside each cell so edge strokes aren't clipped
-  const fitScale = Math.min(1, (maxCell - safety) / rawW, (maxCell - safety) / rawH);
-  const fw = Math.max(16, Math.ceil(rawW * fitScale + safety));
-  const fh = Math.max(16, Math.ceil(rawH * fitScale + safety));
-  const centerX = (minX + maxX) / 2;
-  const centerY = (minY + maxY) / 2;
+  // Match-all-animations mode computes one union cell at exact 1:1 scale so wide attacks
+  // never shrink relative to idle and root origin (0,0) stays locked in the same pixel spot.
+  if (cellMode === 'matchAll' && opts.allAnimations) {
+    const sampleSteps = Math.max(frames, 12);
+    for (const [id, clip] of Object.entries(opts.allAnimations)) {
+      if (id === animId) continue;
+      const clipEnd = getPlayEnd(clip);
+      for (let i = 0; i < sampleSteps; i++) {
+        const t = (clipEnd * i) / sampleSteps;
+        includeBounds(computeCharacterBounds(bones, slices, computePoseForTime(bones, clip, t, easing)));
+      }
+      includeBounds(computeCharacterBounds(bones, slices, computePoseForTime(bones, clip, clipEnd, easing)));
+    }
+  }
+
+  const safety = 4; // 4px margin around bounds so edge strokes are never clipped
+  const originX = Math.ceil(safety - minX);
+  const originY = Math.ceil(safety - minY);
+  const fw = Math.max(16, Math.ceil(maxX - minX + safety * 2));
+  const fh = Math.max(16, Math.ceil(maxY - minY + safety * 2));
 
   const cols = layout === 'strip' ? frames : Math.min(4, frames);
   const rows = Math.ceil(frames / cols);
@@ -625,15 +706,12 @@ export function renderSpriteSheetToCanvas(
     const ox = (i % cols) * fw;
     const oy = Math.floor(i / cols) * fh;
     const { t, pose } = poses[i];
-    ctx.strokeStyle = 'rgba(100,116,139,0.35)';
-    ctx.setLineDash([4, 3]);
-    ctx.strokeRect(ox, oy, fw, fh);
-    ctx.setLineDash([]);
+
     ctx.save();
     ctx.beginPath();
     ctx.rect(ox, oy, fw, fh);
     ctx.clip();
-    drawCharacter(ctx, bones, ox + fw / 2 - centerX * fitScale, oy + fh / 2 - centerY * fitScale, fitScale, {
+    drawCharacter(ctx, bones, ox + originX, oy + originY, 1.0, {
       sheetCanvas,
       slices,
       poseOverride: pose,
@@ -641,9 +719,17 @@ export function renderSpriteSheetToCanvas(
       drawGizmoFlag: false,
     });
     ctx.restore();
-    ctx.fillStyle = getThemeColor('--muted-foreground', '#64748b');
-    ctx.font = '11px "JetBrains Mono", monospace';
-    ctx.fillText(`#${i}`, ox + 6, oy + 14);
+
+    if (drawGuides) {
+      ctx.strokeStyle = 'rgba(141,150,169,0.35)';
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(ox + 0.5, oy + 0.5, fw - 1, fh - 1);
+      ctx.setLineDash([]);
+      ctx.fillStyle = getThemeColor('--muted-foreground', '#8d96a9');
+      ctx.font = '11px "JetBrains Mono", monospace';
+      ctx.fillText(`#${i}`, ox + 6, oy + 14);
+    }
+
     metaFrames.push({
       name: `${animId}_${String(i).padStart(2, '0')}`,
       x: ox,
@@ -657,10 +743,14 @@ export function renderSpriteSheetToCanvas(
   const jsonPreview = JSON.stringify(
     {
       image: `spritesheet_${animId}.png`,
+      scale: 1,
+      cellMode,
       size: { w: sw, h: sh },
+      frameSize: { w: fw, h: fh },
+      origin: { x: originX, y: originY },
       activeRangeSec: [0, Number(activeDur.toFixed(2))],
-      fps: Math.max(1, Math.round(frames / activeDur)),
-      frames: metaFrames.slice(0, 4),
+      fps: Math.max(1, Math.round(frames / Math.max(0.01, activeDur))),
+      frames: metaFrames,
     },
     null,
     2,
@@ -680,6 +770,8 @@ export function renderSpriteSheetToCanvas(
     rows,
     fw,
     fh,
+    originX,
+    originY,
     activeDur,
     jsonPreview,
     csvPreview: csvRows.join('\n'),

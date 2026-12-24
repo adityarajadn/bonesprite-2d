@@ -199,6 +199,9 @@ export interface EditorState {
   showBones: boolean;
   showGizmo: boolean;
   showOnion: boolean;
+  onionPrev: number;
+  onionNext: number;
+  onionStep: number;
 
   boneCtxMenu: BoneContextMenuState | null;
   keyCtxMenu: KeyContextMenuState | null;
@@ -219,6 +222,7 @@ export interface EditorState {
   setPanZoom: (panX: number, panY: number, zoom: number) => void;
   resetView: () => void;
   toggleFlag: (key: 'ikLock' | 'showBones' | 'showGizmo' | 'showOnion' | 'recording' | 'loop' | 'manualSliceMode') => void;
+  setOnionSettings: (patch: Partial<{ onionPrev: number; onionNext: number; onionStep: number }>) => void;
   setBoneCtxMenu: (menu: BoneContextMenuState | null) => void;
   setKeyCtxMenu: (menu: KeyContextMenuState | null) => void;
   closeMenus: () => void;
@@ -349,6 +353,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   showBones: true,
   showGizmo: true,
   showOnion: false,
+  onionPrev: 2,
+  onionNext: 2,
+  onionStep: 0.1,
 
   boneCtxMenu: null,
   keyCtxMenu: null,
@@ -417,6 +424,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setPanZoom: (panX, panY, zoom) => set({ panX, panY, zoom }),
   resetView: () => set({ panX: 0, panY: 0, zoom: 1.0 }),
   toggleFlag: (key) => set((s) => ({ [key]: !s[key] } as Partial<EditorState>)),
+  setOnionSettings: (patch) =>
+    set((s) => ({
+      onionPrev: patch.onionPrev !== undefined && Number.isFinite(patch.onionPrev) ? clamp(Math.round(patch.onionPrev), 0, 8) : s.onionPrev,
+      onionNext: patch.onionNext !== undefined && Number.isFinite(patch.onionNext) ? clamp(Math.round(patch.onionNext), 0, 8) : s.onionNext,
+      onionStep: patch.onionStep !== undefined && Number.isFinite(patch.onionStep) ? clamp(Math.round(patch.onionStep * 20) / 20, 0.05, 0.5) : s.onionStep,
+    })),
   setBoneCtxMenu: (boneCtxMenu) => set({ boneCtxMenu, keyCtxMenu: null }),
   setKeyCtxMenu: (keyCtxMenu) => set({ keyCtxMenu, boneCtxMenu: null }),
   closeMenus: () => set({ boneCtxMenu: null, keyCtxMenu: null }),
