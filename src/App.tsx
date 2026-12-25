@@ -31,7 +31,15 @@ export function App() {
   // Debounced cloud auto-save whenever editable project slices change.
   useEffect(() => {
     const unsub = useEditorStore.subscribe((state, prev) => {
-      if (!state.activeProjectId || state.loadingProject || state.showHome) return;
+      if (
+        !state.activeProjectId ||
+        state.loadingProject ||
+        state.showHome ||
+        state.activeProjectRole === 'viewer' ||
+        state.saveConflict
+      ) {
+        return;
+      }
       if (state.activeProjectId !== prev.activeProjectId) return;
       const changed =
         state.bones !== prev.bones ||
@@ -44,8 +52,7 @@ export function App() {
         state.onionPrev !== prev.onionPrev ||
         state.onionNext !== prev.onionNext ||
         state.onionStep !== prev.onionStep ||
-        state.activeProjectName !== prev.activeProjectName ||
-        state.activeProjectFolderId !== prev.activeProjectFolderId;
+        state.activeProjectName !== prev.activeProjectName;
       if (!changed) return;
       // Ignore pure playback pose ticks while playing; auto-save runs on edits or when stopped.
       if (state.playing) return;
@@ -53,14 +60,24 @@ export function App() {
       if (autoSaveTimerRef.current) window.clearTimeout(autoSaveTimerRef.current);
       autoSaveTimerRef.current = window.setTimeout(() => {
         const cur = useEditorStore.getState();
-        if (cur.activeProjectId && cur.saveStatus === 'dirty' && !cur.playing) {
+        if (
+          cur.activeProjectId &&
+          cur.activeProjectRole !== 'viewer' &&
+          !cur.saveConflict &&
+          cur.saveStatus === 'dirty' &&
+          !cur.playing
+        ) {
           void cur.saveCurrentProject(true);
         }
       }, 1500);
     });
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       const s = useEditorStore.getState();
-      if (s.activeProjectId && (s.saveStatus === 'dirty' || s.saveStatus === 'saving')) {
+      if (
+        s.activeProjectId &&
+        s.activeProjectRole !== 'viewer' &&
+        (s.saveStatus === 'dirty' || s.saveStatus === 'saving')
+      ) {
         e.preventDefault();
       }
     };

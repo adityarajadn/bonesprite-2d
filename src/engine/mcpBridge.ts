@@ -9,6 +9,18 @@ import {
 import { clamp, computePoseForTime, getPlayEnd } from './math';
 import { drawCharacter, drawTag } from './renderer';
 import { VFX_PRESETS, type VfxPresetId } from './vfx';
+import { getAuthToken } from '../lib/auth';
+import {
+  createFolder as apiCreateFolder,
+  deleteFolder as apiDeleteFolder,
+  deleteProject as apiDeleteProject,
+  listFolders as apiListFolders,
+  listProjects as apiListProjects,
+  renameFolder as apiRenameFolder,
+  updateProject as apiUpdateProject,
+  type ProjectFolder,
+  type ProjectMeta,
+} from '../lib/projectsApi';
 import { applyPoseToBones, useEditorStore } from '../store/useEditorStore';
 import {
   ALL_TRACK_KEYS,
@@ -433,7 +445,48 @@ function renderContactStrip(params: {
   };
 }
 
-function handleRpc(method: string, params: Record<string, unknown> = {}): unknown {
+function notifyCloudChanged(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('bs2d:cloud-changed'));
+  }
+}
+
+async function requireSignedIn(): Promise<void> {
+  const tok = await getAuthToken();
+  if (!tok) {
+    throw new Error('Not signed in — please sign in on the Projects screen in the open BoneSprite 2D browser tab first.');
+  }
+}
+
+async function resolveFolder(ref: string): Promise<ProjectFolder> {
+  const q = ref.trim();
+  const folders = await apiListFolders();
+  const byId = folders.find((f) => f.id === q);
+  if (byId) return byId;
+  const lower = q.toLowerCase();
+  const byName = folders.filter((f) => f.name.toLowerCase() === lower);
+  if (byName.length === 1) return byName[0];
+  if (byName.length > 1) {
+    throw new Error(`Multiple folders named "${q}". Pass the folder id instead.`);
+  }
+  throw new Error(`Folder "${q}" not found.`);
+}
+
+async function resolveProject(ref: string): Promise<ProjectMeta> {
+  const q = ref.trim();
+  const projects = await apiListProjects();
+  const byId = projects.find((p) => p.id === q);
+  if (byId) return byId;
+  const lower = q.toLowerCase();
+  const byName = projects.filter((p) => p.name.toLowerCase() === lower);
+  if (byName.length === 1) return byName[0];
+  if (byName.length > 1) {
+    throw new Error(`Multiple projects named "${q}". Pass the project id instead.`);
+  }
+  throw new Error(`Project "${q}" not found.`);
+}
+
+async function handleRpc(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
   const s = useEditorStore.getState();
 
   switch (method) {
@@ -1168,6 +1221,226 @@ function handleRpc(method: string, params: Record<string, unknown> = {}): unknow
       return serializeRigState();
     }
 
+    // -----------------------------------------------------------------------
+    // Folders & Projects (Neon Cloud)
+    // -----------------------------------------------------------------------
+    case 'list_folders': {
+      await requireSignedIn();
+      const [folders, projects] = await Promise.all([apiListFolders(), apiListProjects()]);
+      const counts: Record<string, number> = {};
+      let uncategorizedCount = 0;
+      for (const p of projects) {
+        if (p.folderId) counts[p.folderId] = (counts[p.folderId] || 0) + 1;
+        else uncategorizedCount++;
+      }
+      return {
+        folders: folders.map((f) => ({ ...f, projectCount: counts[f.id] || 0 })),
+        uncategorizedCount,
+        totalProjects: projects.length,
+      };
+    }
+
+    case 'create_folder': {
+      await requireSignedIn();
+      const name = String(params.name ?? '').trim();
+      if (!name) throw new Error('Folder name is required.');
+      const folder = await apiCreateFolder(name);
+      notifyCloudChanged();
+      return { folder };
+    }
+
+    case 'rename_folder': {
+      await requireSignedIn();
+      const name = String(params.name ?? '').trim();
+      if (!name) throw new Error('New folder name is required.');
+      const target = await resolveFolder(String(params.folder ?? ''));
+      const folder = await apiRenameFolder(target.id, name);
+      notifyCloudChanged();
+      return { folder };
+    }
+
+    case 'delete_folder': {
+      await requireSignedIn();
+      const target = await resolveFolder(String(params.folder ?? ''));
+      await apiDeleteFolder(target.id);
+      if (useEditorStore.getState().activeProjectFolderId === target.id) {
+        useEditorStore.setState({ activeProjectFolderId: null });
+      }
+      notifyCloudChanged();
+      return { deleted: true, folderId: target.id, name: target.name };
+    }
+
+    case 'get_active_project': {
+      const tok = await getAuthToken();
+      const cur = useEditorStore.getState();
+      return {
+        signedIn: !!tok,
+        showHome: cur.showHome,
+        activeProjectId: cur.activeProjectId,
+        activeProjectName: cur.activeProjectName,
+        activeProjectFolderId: cur.activeProjectFolderId,
+        saveStatus: cur.saveStatus,
+        saveError: cur.saveError,
+      };
+    }
+
+    case 'list_projects': {
+      await requireSignedIn();
+      const [folders, allProjects] = await Promise.all([apiListFolders(), apiListProjects()]);
+      const folderFilterRaw = params.folder !== undefined ? String(params.folder).trim() : '';
+      let filtered = allProjects;
+      if (folderFilterRaw && folderFilterRaw.toLowerCase() !== 'all') {
+        if (folderFilterRaw.toLowerCase() === 'uncategorized') {
+          filtered = filtered.filter((p) => !p.folderId);
+        } else {
+          const targetFolder = await resolveFolder(folderFilterRaw);
+          filtered = filtered.filter((p) => p.folderId === targetFolder.id);
+        }
+      }
+      const searchQ = params.search ? String(params.search).trim().toLowerCase() : '';
+      if (searchQ) {
+        filtered = filtered.filter((p) => p.name.toLowerCase().includes(searchQ));
+      }
+      const folderNameById: Record<string, string> = {};
+      for (const f of folders) folderNameById[f.id] = f.name;
+      const cur = useEditorStore.getState();
+      return {
+        activeProjectId: cur.activeProjectId,
+        showHome: cur.showHome,
+        projects: filtered.map((p) => ({
+          id: p.id,
+          name: p.name,
+          folderId: p.folderId,
+          folderName: p.folderId ? (folderNameById[p.folderId] ?? null) : null,
+          boneCount: p.boneCount,
+          sliceCount: p.sliceCount,
+          animCount: p.animCount,
+          createdAt: p.createdAt,
+          updatedAt: p.updatedAt,
+        })),
+      };
+    }
+
+    case 'create_project': {
+      await requireSignedIn();
+      const name = String(params.name ?? '').trim();
+      if (!name) throw new Error('Project name is required.');
+      const template = params.template === 'blank' ? 'blank' : 'demo';
+      let folderId: string | null = null;
+      if (params.folder !== undefined && params.folder !== null) {
+        const fRef = String(params.folder).trim();
+        if (fRef && fRef.toLowerCase() !== 'uncategorized') {
+          folderId = (await resolveFolder(fRef)).id;
+        }
+      }
+      const meta = await s.createCloudProject(name, folderId, template);
+      notifyCloudChanged();
+      return { project: meta };
+    }
+
+    case 'open_project': {
+      await requireSignedIn();
+      const target = await resolveProject(String(params.project ?? ''));
+      const cur = useEditorStore.getState();
+      if (cur.activeProjectId && cur.activeProjectId !== target.id && (cur.saveStatus === 'dirty' || cur.saveStatus === 'error')) {
+        await cur.saveCurrentProject(true);
+      }
+      await useEditorStore.getState().openCloudProject(target.id);
+      return {
+        opened: true,
+        project: {
+          id: target.id,
+          name: target.name,
+          folderId: target.folderId,
+        },
+        state: serializeRigState(),
+      };
+    }
+
+    case 'save_project': {
+      await requireSignedIn();
+      const cur = useEditorStore.getState();
+      if (!cur.activeProjectId) {
+        throw new Error('No active cloud project is open (currently in offline/demo mode or on Home screen).');
+      }
+      const ok = await cur.saveCurrentProject(false);
+      if (!ok) {
+        throw new Error(useEditorStore.getState().saveError || 'Failed to save project.');
+      }
+      notifyCloudChanged();
+      const after = useEditorStore.getState();
+      return {
+        saved: true,
+        projectId: after.activeProjectId,
+        name: after.activeProjectName,
+        saveStatus: after.saveStatus,
+      };
+    }
+
+    case 'update_project': {
+      await requireSignedIn();
+      const cur = useEditorStore.getState();
+      const targetId =
+        params.project !== undefined && String(params.project).trim()
+          ? (await resolveProject(String(params.project))).id
+          : cur.activeProjectId;
+      if (!targetId) {
+        throw new Error('No project specified and no active cloud project is open.');
+      }
+
+      const patch: { name?: string; folderId?: string | null } = {};
+      if (params.name !== undefined) {
+        const nextName = String(params.name).trim();
+        if (!nextName) throw new Error('Project name cannot be empty.');
+        patch.name = nextName;
+      }
+      if (params.folder !== undefined) {
+        if (params.folder === null || String(params.folder).trim() === '' || String(params.folder).trim().toLowerCase() === 'uncategorized') {
+          patch.folderId = null;
+        } else {
+          patch.folderId = (await resolveFolder(String(params.folder))).id;
+        }
+      }
+      if (patch.name === undefined && patch.folderId === undefined) {
+        throw new Error('Provide name and/or folder to update.');
+      }
+
+      const updated = await apiUpdateProject(targetId, patch);
+      if (useEditorStore.getState().activeProjectId === targetId) {
+        useEditorStore.setState({
+          activeProjectName: updated.name,
+          activeProjectFolderId: updated.folderId,
+          saveStatus: 'saved',
+        });
+      }
+      notifyCloudChanged();
+      return { project: updated };
+    }
+
+    case 'delete_project': {
+      await requireSignedIn();
+      const target = await resolveProject(String(params.project ?? ''));
+      await apiDeleteProject(target.id);
+      if (useEditorStore.getState().activeProjectId === target.id) {
+        useEditorStore.setState({
+          activeProjectId: null,
+          activeProjectFolderId: null,
+          activeProjectName: 'Demo Robot',
+          saveStatus: 'idle',
+          saveError: '',
+          showHome: true,
+        });
+      }
+      notifyCloudChanged();
+      return { deleted: true, projectId: target.id, name: target.name };
+    }
+
+    case 'go_home': {
+      await useEditorStore.getState().openHome();
+      notifyCloudChanged();
+      return { showHome: true };
+    }
+
     default:
       throw new Error(`Unknown MCP method "${method}".`);
   }
@@ -1223,7 +1496,7 @@ export function connectMcp(overrideUrl?: string): void {
     }, 20000);
   };
 
-  ws.onmessage = (ev) => {
+  ws.onmessage = async (ev) => {
     let msg: Record<string, unknown>;
     try {
       msg = JSON.parse(String(ev.data));
@@ -1236,7 +1509,7 @@ export function connectMcp(overrideUrl?: string): void {
       const params = (msg.params as Record<string, unknown>) || {};
       emit({ lastCommand: method });
       try {
-        const result = handleRpc(method, params);
+        const result = await handleRpc(method, params);
         // Ensure pose sync when caller changed keys without switching frames
         if (method === 'set_keyframes' || method === 'delete_keyframes') {
           const cur = useEditorStore.getState();
@@ -1245,16 +1518,20 @@ export function connectMcp(overrideUrl?: string): void {
             cur.setBonesLive(applyPoseToBones(cur.bones, clip, cur.time, cur.easing));
           }
         }
-        ws.send(JSON.stringify({ type: 'rpc_res', id, ok: true, result }));
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'rpc_res', id, ok: true, result }));
+        }
       } catch (err) {
-        ws.send(
-          JSON.stringify({
-            type: 'rpc_res',
-            id,
-            ok: false,
-            error: err instanceof Error ? err.message : String(err),
-          }),
-        );
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(
+            JSON.stringify({
+              type: 'rpc_res',
+              id,
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            }),
+          );
+        }
       }
     }
   };

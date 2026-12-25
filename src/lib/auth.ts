@@ -16,12 +16,17 @@ export async function getAuthToken(forceRefresh = false): Promise<string | null>
   if (!forceRefresh && cachedToken && Date.now() < cachedToken.expiresAt) {
     return cachedToken.value;
   }
-  const { data, error } = await authClient.token();
-  if (error || !data?.token) {
+  try {
+    const { data, error } = await authClient.token();
+    if (error || !data?.token) {
+      cachedToken = null;
+      return null;
+    }
+    // Cache short-lived EdDSA JWT (15m TTL) for 4 minutes to avoid redundant /token requests.
+    cachedToken = { value: data.token, expiresAt: Date.now() + 4 * 60 * 1000 };
+    return data.token;
+  } catch {
     cachedToken = null;
     return null;
   }
-  // Cache short-lived EdDSA JWT (15m TTL) for 4 minutes to avoid redundant /token requests.
-  cachedToken = { value: data.token, expiresAt: Date.now() + 4 * 60 * 1000 };
-  return data.token;
 }

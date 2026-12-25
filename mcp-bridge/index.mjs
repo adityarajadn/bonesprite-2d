@@ -809,6 +809,188 @@ server.tool(
   },
 );
 
+// ---------------------------------------------------------------------------
+// Folders & Projects Tools (Neon Cloud)
+// ---------------------------------------------------------------------------
+
+server.tool(
+  'list_folders',
+  'List all project folders in the signed-in user account with project counts and uncategorized count.',
+  {},
+  async () => {
+    try {
+      return textResult(await invokeBrowser('list_folders'));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'create_folder',
+  'Create a new folder for organizing BoneSprite 2D projects.',
+  {
+    name: z.string().min(1).max(80).describe('Folder display name.'),
+  },
+  async (params) => {
+    try {
+      return textResult(await invokeBrowser('create_folder', params));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'rename_folder',
+  'Rename an existing project folder by folder ID or name.',
+  {
+    folder: z.string().min(1).describe('Folder ID or current name.'),
+    name: z.string().min(1).max(80).describe('New folder name.'),
+  },
+  async (params) => {
+    try {
+      return textResult(await invokeBrowser('rename_folder', params));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'delete_folder',
+  'Delete a project folder by ID or name. Projects inside safely move to Uncategorized.',
+  {
+    folder: z.string().min(1).describe('Folder ID or name to delete.'),
+  },
+  async (params) => {
+    try {
+      return textResult(await invokeBrowser('delete_folder', params));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'get_active_project',
+  'Get the active editor project status (signedIn, showHome, activeProjectId, name, folderId, saveStatus).',
+  {},
+  async () => {
+    try {
+      return textResult(await invokeBrowser('get_active_project'));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'list_projects',
+  'List BoneSprite 2D projects saved in Neon Postgres (metadata only), optionally filtered by folder or search query.',
+  {
+    folder: z.string().optional().describe('Filter by "all", "uncategorized", folder ID, or folder name.'),
+    search: z.string().optional().describe('Case-insensitive substring match on project name.'),
+  },
+  async (params) => {
+    try {
+      return textResult(await invokeBrowser('list_projects', params));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'create_project',
+  'Create a new BoneSprite 2D project in Neon Postgres (demo robot or blank canvas) and open it in the editor.',
+  {
+    name: z.string().min(1).max(120).describe('Project name.'),
+    folder: z.string().nullable().optional().describe('Folder ID, folder name, or null/"uncategorized".'),
+    template: z.enum(['demo', 'blank']).optional().describe('Initial template ("demo" default or "blank").'),
+  },
+  async (params) => {
+    try {
+      return textResult(await invokeBrowser('create_project', params));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'open_project',
+  'Open a saved project by ID or name from Neon Postgres into the editor (auto-saves current dirty project first).',
+  {
+    project: z.string().min(1).describe('Project ID or name to open.'),
+  },
+  async (params) => {
+    try {
+      return textResult(await invokeBrowser('open_project', params));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'save_project',
+  'Save the currently open cloud project immediately to Neon Postgres.',
+  {},
+  async () => {
+    try {
+      return textResult(await invokeBrowser('save_project'));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'update_project',
+  'Rename a project and/or move it to another folder (or null/"uncategorized"). Defaults to the active project if project is omitted.',
+  {
+    project: z.string().optional().describe('Target project ID or name (defaults to currently open project).'),
+    name: z.string().min(1).max(120).optional().describe('New project name.'),
+    folder: z.string().nullable().optional().describe('Target folder ID, folder name, or null/"uncategorized".'),
+  },
+  async (params) => {
+    try {
+      return textResult(await invokeBrowser('update_project', params));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'delete_project',
+  'Delete a saved project by ID or name from Neon Postgres.',
+  {
+    project: z.string().min(1).describe('Project ID or name to delete.'),
+  },
+  async (params) => {
+    try {
+      return textResult(await invokeBrowser('delete_project', params));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.tool(
+  'go_home',
+  'Flush unsaved changes on the active cloud project and return to the Projects/Home screen.',
+  {},
+  async () => {
+    try {
+      return textResult(await invokeBrowser('go_home'));
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
 async function main() {
   // Start/detect bridge eagerly so browser tab can connect right after AI client launches MCP.
   await ensureBridge();

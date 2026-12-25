@@ -9,11 +9,13 @@ import {
 } from '../data/defaults';
 import { autoSliceCanvas, createDemoSpriteSheetCanvas, gridSliceCanvas } from '../engine/demoArt';
 import {
+  ApiError,
   createProject as apiCreateProject,
   getProject as apiGetProject,
   loadImageToCanvas,
   makeBlankSheetCanvas,
   updateProject as apiUpdateProject,
+  type FolderRole,
   type ProjectMeta,
   type ProjectPayload,
 } from '../lib/projectsApi';
@@ -261,6 +263,9 @@ export interface EditorState {
   activeProjectId: string | null;
   activeProjectName: string;
   activeProjectFolderId: string | null;
+  activeProjectRole: FolderRole;
+  activeProjectUpdatedAt: string | null;
+  saveConflict: boolean;
   saveStatus: 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
   saveError: string;
   loadingProject: boolean;
@@ -525,6 +530,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   activeProjectId: null,
   activeProjectName: 'Demo Robot',
   activeProjectFolderId: null,
+  activeProjectRole: 'owner',
+  activeProjectUpdatedAt: null,
+  saveConflict: false,
   saveStatus: 'idle',
   saveError: '',
   loadingProject: false,
@@ -597,7 +605,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   openHome: async () => {
     const s = get();
     set({ playing: false, boneCtxMenu: null, keyCtxMenu: null });
-    if (s.activeProjectId && (s.saveStatus === 'dirty' || s.saveStatus === 'error')) {
+    if (
+      s.activeProjectId &&
+      s.activeProjectRole !== 'viewer' &&
+      !s.saveConflict &&
+      (s.saveStatus === 'dirty' || s.saveStatus === 'error')
+    ) {
       await s.saveCurrentProject(true);
     }
     set({ showHome: true });
@@ -612,6 +625,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       activeProjectId: null,
       activeProjectName: 'Demo Robot (Offline)',
       activeProjectFolderId: null,
+      activeProjectRole: 'owner',
+      activeProjectUpdatedAt: null,
+      saveConflict: false,
       saveStatus: 'idle',
       saveError: '',
       loadingProject: false,
@@ -701,6 +717,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       activeProjectId: meta.id,
       activeProjectName: meta.name,
       activeProjectFolderId: meta.folderId,
+      activeProjectRole: meta.role ?? 'owner',
+      activeProjectUpdatedAt: meta.updatedAt,
+      saveConflict: false,
       saveStatus: 'saved',
       saveError: '',
       mode: isDemo ? 'rig' : 'slicer',
@@ -752,12 +771,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const animId = anims[d.currentAnimId] ? d.currentAnimId : Object.keys(anims)[0];
       const bones = Array.isArray(d.bones) ? d.bones : [];
       const slices = Array.isArray(d.slices) ? d.slices : [];
+      const role = rec.role ?? 'owner';
 
       set({
         showHome: false,
         activeProjectId: rec.id,
         activeProjectName: rec.name,
         activeProjectFolderId: rec.folderId ?? null,
+        activeProjectRole: role,
+        activeProjectUpdatedAt: rec.updatedAt,
+        saveConflict: false,
         saveStatus: 'saved',
         saveError: '',
         mode: bones.length > 0 ? 'rig' : 'slicer',
@@ -789,7 +812,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         onionNext: d.onionNext !== undefined ? d.onionNext : 2,
         onionStep: d.onionStep !== undefined ? d.onionStep : 0.1,
       });
-      get().showToast(`Opened: ${rec.name}`);
+      get().showToast(role === 'viewer' ? `Opened (View Only): ${rec.name}` : `Opened: ${rec.name}`);
     } finally {
       window.setTimeout(() => set({ loadingProject: false }), 50);
     }
@@ -798,42 +821,54 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   saveCurrentProject: async (silent = false) => {
     const s = get();
     if (!s.activeProjectId || s.loadingProject) return false;
+    if (s.activeProjectRole === 'viewer') {
+      if (!silent) s.showToast('View-only project cannot be saved');
+      return false;
+    }
     set({ saveStatus: 'saving', saveError: '' });
     try {
       const payload = serializePayload(s);
       const thumbnail = renderProjectThumbnail(s.bones, s.sheetCanvas, s.slices, s.vfxTextures);
-      await apiUpdateProject(s.activeProjectId, {
+      const updated = await apiUpdateProject(s.activeProjectId, {
         name: s.activeProjectName.trim() || 'Untitled Project',
-        folderId: s.activeProjectFolderId,
         thumbnail,
         boneCount: s.bones.length,
         sliceCount: s.slices.length,
         animCount: Object.keys(s.animations).length,
         data: payload,
+        expectedUpdatedAt: s.activeProjectUpdatedAt ?? undefined,
       });
-      set({ saveStatus: 'saved', saveError: '' });
+      set({
+        saveStatus: 'saved',
+        saveError: '',
+        saveConflict: false,
+        activeProjectUpdatedAt: updated.updatedAt,
+      });
       if (!silent) s.showToast('Saved to cloud');
       return true;
     } catch (err) {
+      const isConflict = err instanceof ApiError && err.status === 409;
       const msg = err instanceof Error ? err.message : 'Save failed';
-      set({ saveStatus: 'error', saveError: msg });
-      if (!silent) s.showToast(`Save failed: ${msg}`);
+      set({ saveStatus: 'error', saveError: msg, saveConflict: isConflict });
+      s.showToast(isConflict ? 'Conflict: reload latest version' : !silent ? `Save failed: ${msg}` : msg);
       return false;
     }
   },
 
   markProjectDirty: () => {
     const s = get();
-    if (!s.activeProjectId || s.loadingProject) return;
-    if (s.saveStatus !== 'dirty') set({ saveStatus: 'dirty' });
+    if (!s.activeProjectId || s.loadingProject || s.activeProjectRole === 'viewer') return;
+    if (s.saveStatus !== 'dirty' && !s.saveConflict) set({ saveStatus: 'dirty' });
   },
 
   renameActiveProject: (name) => {
+    if (get().activeProjectRole === 'viewer') return;
     set({ activeProjectName: name });
     get().markProjectDirty();
   },
 
   setActiveProjectFolder: (folderId) => {
+    if (get().activeProjectRole === 'viewer') return;
     set({ activeProjectFolderId: folderId });
     get().markProjectDirty();
   },
