@@ -68,12 +68,12 @@ interface ActiveDrag {
   tipChildren: string[];
 }
 
-const TOOLS: Array<{ id: ViewportTool; glyph: string; label: string; title: string; cls?: string }> = [
-  { id: 'transform', glyph: '✛', label: 'Transform', title: 'Transform (1)' },
-  { id: 'scale', glyph: '⤢', label: 'Scale', title: 'Scale (2)' },
-  { id: 'rotation', glyph: '↻', label: 'Rotation', title: 'Rotation (3)' },
-  { id: 'addbone', glyph: '＋', label: '+ Bone', title: 'Add Bone (4)', cls: 'tool-add' },
-  { id: 'parent', glyph: '⛓', label: 'Parent', title: 'Parent (5)', cls: 'tool-parent' },
+const TOOLS: Array<{ id: ViewportTool; label: string; title: string }> = [
+  { id: 'transform', label: 'Transform', title: 'Transform (1)' },
+  { id: 'scale', label: 'Scale', title: 'Scale (2)' },
+  { id: 'rotation', label: 'Rotation', title: 'Rotation (3)' },
+  { id: 'addbone', label: 'Bone', title: 'Add Bone (4)' },
+  { id: 'parent', label: 'Parent', title: 'Parent (5)' },
 ];
 
 export function Viewport2D() {
@@ -102,8 +102,6 @@ export function Viewport2D() {
   const currentAnimId = useEditorStore((s) => s.currentAnimId);
   const animations = useEditorStore((s) => s.animations);
   const bones = useEditorStore((s) => s.bones);
-  const selectedBoneId = useEditorStore((s) => s.selectedBoneId);
-  const selectedBoneIds = useEditorStore((s) => s.selectedBoneIds);
   const chainParentId = useEditorStore((s) => s.chainParentId);
   const parentSourceId = useEditorStore((s) => s.parentSourceId);
 
@@ -127,26 +125,8 @@ export function Viewport2D() {
   const setSingleBone = useEditorStore((s) => s.setSingleBone);
 
   const bMap = buildBoneMap(bones);
-  const primaryBone = selectedBoneId ? bMap[selectedBoneId] : null;
   const anim = animations[currentAnimId];
   const playEnd = anim ? getPlayEnd(anim) : 2.0;
-
-  let badgeVal = '';
-  if (primaryBone && selectedBoneIds.length === 1) {
-    if (activeTool === 'transform') {
-      const p = primaryBone.parent ? bMap[primaryBone.parent] : null;
-      if (ikLock && p) {
-        const chain = getAncestorChain(bones, primaryBone.id);
-        badgeVal = `IK→${chain[0]?.name ?? p.name}`;
-      } else {
-        badgeVal = `X:${Math.round(primaryBone.x)} Y:${Math.round(primaryBone.y)}`;
-      }
-    } else if (activeTool === 'scale') {
-      badgeVal = `${primaryBone.scaleX.toFixed(2)}×${primaryBone.scaleY.toFixed(2)}`;
-    } else {
-      badgeVal = `${Math.round(primaryBone.rot)}°`;
-    }
-  }
 
   const drawNow = () => {
     const canvas = canvasRef.current;
@@ -976,31 +956,35 @@ export function Viewport2D() {
   return (
     <section className="panel">
       <div className="panel-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
-          <button type="button" className="btn btn-sm" onClick={() => toggleFlag('showBones')}>
-            Bones: {showBones ? 'ON' : 'OFF'}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className={`btn btn-sm ${showBones ? 'btn-yellow' : ''}`}
+            onClick={() => toggleFlag('showBones')}
+          >
+            Bones
           </button>
           <button
             type="button"
-            className={`btn btn-sm ${ikLock ? 'btn-primary' : ''}`}
+            className={`btn btn-sm ${ikLock ? 'btn-yellow' : ''}`}
             onClick={() => toggleFlag('ikLock')}
           >
-            IK Lock: {ikLock ? 'ON' : 'OFF'}
+            IK Lock
           </button>
           <div className="onion-split">
             <button
               id="onionToggleBtn"
               type="button"
-              className={`btn btn-sm ${showOnion ? 'btn-primary' : ''}`}
+              className={`btn btn-sm ${showOnion ? 'btn-yellow' : ''}`}
               onClick={() => toggleFlag('showOnion')}
             >
-              Onion: {showOnion ? 'ON' : 'OFF'}
+              Onion
             </button>
             <button
               ref={onionBtnRef}
               id="onionSettingsBtn"
               type="button"
-              className={`btn btn-sm ${showOnion ? 'btn-primary' : ''}`}
+              className={`btn btn-sm ${showOnion ? 'btn-yellow' : ''}`}
               aria-label="Onion skin settings"
               onClick={(e) => {
                 e.stopPropagation();
@@ -1018,13 +1002,17 @@ export function Viewport2D() {
               ▾
             </button>
           </div>
-          <button type="button" className="btn btn-sm" onClick={() => toggleFlag('showGizmo')}>
-            Gizmo: {showGizmo ? 'ON' : 'OFF'}
+          <button
+            type="button"
+            className={`btn btn-sm ${showGizmo ? 'btn-yellow' : ''}`}
+            onClick={() => toggleFlag('showGizmo')}
+          >
+            Gizmo
           </button>
           <VfxPresetPopover />
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--muted-foreground)' }}>
-          <span className="mono">{Math.round(zoom * 100)}%</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+          <span className="zoom-box">{Math.round(zoom * 100)}%</span>
           <button type="button" className="btn btn-sm" onClick={resetView}>Reset View</button>
         </div>
       </div>
@@ -1041,7 +1029,7 @@ export function Viewport2D() {
             <div className="grid-2">
               <label className="mocap-field">
                 <span className="insp-label" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <span style={{ width: 8, height: 8, borderRadius: 999, background: '#ef4444', display: 'inline-block' }} />
+                  <span style={{ width: 8, height: 8, background: '#ef4444', display: 'inline-block' }} />
                   Prev
                 </span>
                 <input
@@ -1060,7 +1048,7 @@ export function Viewport2D() {
               </label>
               <label className="mocap-field">
                 <span className="insp-label" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <span style={{ width: 8, height: 8, borderRadius: 999, background: '#3b82f6', display: 'inline-block' }} />
+                  <span style={{ width: 8, height: 8, background: '#3b82f6', display: 'inline-block' }} />
                   Next
                 </span>
                 <input
@@ -1091,7 +1079,7 @@ export function Viewport2D() {
                 step={0.05}
                 value={onionStep}
                 onChange={(e) => setOnionSettings({ onionStep: parseFloat(e.target.value) })}
-                style={{ accentColor: 'var(--primary)' }}
+                style={{ accentColor: 'var(--sel-border)' }}
               />
             </label>
           </div>
@@ -1116,18 +1104,17 @@ export function Viewport2D() {
               key={t.id}
               type="button"
               title={t.title}
-              className={`tool-btn ${activeTool === t.id ? `active ${t.cls ?? ''}` : ''}`}
+              className={`tool-btn ${activeTool === t.id ? 'active' : ''}`}
               onClick={() => setActiveTool(t.id)}
             >
-              <span>{t.glyph}</span>
-              <span>{t.label}</span>
+              {t.label}
             </button>
           ))}
         </div>
 
         {activeTool === 'addbone' && (
           <div className="mode-pill green">
-            <span>{chainParentId && bMap[chainParentId] ? `Chain: ${bMap[chainParentId].name}` : '+ Bone'}</span>
+            <span>{chainParentId && bMap[chainParentId] ? `Chain: ${bMap[chainParentId].name}` : 'Bone'}</span>
             <button type="button" onClick={() => { setChainParentId(null); setActiveTool('transform'); }}>Done</button>
           </div>
         )}
@@ -1163,14 +1150,6 @@ export function Viewport2D() {
           </div>
         )}
 
-        <div className="vp-readout">
-          <span className="vp-dot" />
-          <span style={{ fontWeight: 600 }}>
-            {selectedBoneIds.length > 1 ? `${selectedBoneIds.length} bones` : (primaryBone?.name ?? '—')}
-          </span>
-          {badgeVal && <span className="mono" style={{ color: 'var(--muted-foreground)' }}>{badgeVal}</span>}
-        </div>
-
         {recording && mode === 'animate' && (
           <div className="vp-rec-badge">
             <span className="rec-dot live" /> REC
@@ -1178,8 +1157,10 @@ export function Viewport2D() {
         )}
       </div>
 
-      <div className="panel-footer" style={{ justifyContent: 'space-between' }}>
-        <span>Hold Shift to snap straight (H/V · 90°)</span>
+      <div className="panel-footer">
+        <div className="vp-prog-bar">
+          <div className="vp-prog-fill" style={{ width: `${clamp((time / Math.max(0.01, playEnd)) * 100, 0, 100)}%` }} />
+        </div>
         <span className="mono">{time.toFixed(2)}s / {playEnd.toFixed(2)}s</span>
       </div>
     </section>

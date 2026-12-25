@@ -82,10 +82,30 @@ function persistCustomAnimations(animations: Record<string, AnimationClip>): voi
   }
 }
 
+const THEME_STORAGE_KEY = 'bs2d_theme';
+
+function loadInitialTheme(): 'light' | 'dark' {
+  try {
+    return localStorage.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+}
+
+function applyThemeToDocument(theme: 'light' | 'dark'): void {
+  if (typeof document === 'undefined') return;
+  if (theme === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+  else document.documentElement.removeAttribute('data-theme');
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', theme === 'dark' ? '#1e2228' : '#7d929e');
+}
+
 let toastTimer: number | null = null;
 const initialSheet = createDemoSpriteSheetCanvas();
 const initialSliceRes = autoSliceCanvas(initialSheet, 1);
 const initialAnimations = loadInitialAnimations();
+const initialTheme = loadInitialTheme();
+applyThemeToDocument(initialTheme);
 
 export function applyPoseToBones(
   bones: Bone[],
@@ -176,6 +196,7 @@ const MAX_HISTORY = 45;
 
 export interface EditorState {
   mode: EditorMode;
+  theme: 'light' | 'dark';
   activeTool: ViewportTool;
   leftTab: LeftTab;
   metaTab: MetaTab;
@@ -230,6 +251,7 @@ export interface EditorState {
   // Actions
   showToast: (msg: string) => void;
   setMode: (mode: EditorMode) => void;
+  toggleTheme: () => void;
   setActiveTool: (tool: ViewportTool) => void;
   setLeftTab: (tab: LeftTab) => void;
   setMetaTab: (tab: MetaTab) => void;
@@ -353,6 +375,7 @@ export interface EditorState {
 
 export const useEditorStore = create<EditorState>((set, get) => ({
   mode: 'rig',
+  theme: initialTheme,
   activeTool: 'transform',
   leftTab: 'hierarchy',
   metaTab: 'json',
@@ -408,6 +431,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (toastTimer) window.clearTimeout(toastTimer);
     set({ toast: msg });
     toastTimer = window.setTimeout(() => set({ toast: '' }), 2200);
+  },
+
+  toggleTheme: () => {
+    const next = get().theme === 'dark' ? 'light' : 'dark';
+    applyThemeToDocument(next);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+    set({ theme: next });
   },
 
   setMode: (mode) => {

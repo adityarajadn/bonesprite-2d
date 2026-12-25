@@ -137,13 +137,10 @@ export function HierarchyPanel() {
                   }}
                 >
                   <div className="hier-name">
-                    <span style={{ opacity: 0.7 }}>{depth > 0 ? '└' : '◆'}</span>
+                    {depth > 0 && <span className="hier-conn">└</span>}
                     <span className="truncate">{b.name}</span>
                   </div>
                   <div className="hier-meta">
-                    {(b.vfx?.trail?.enabled || b.vfx?.particles?.enabled || b.vfx?.ring?.enabled) && (
-                      <span style={{ color: 'var(--cyan)', fontSize: 11 }} title="VFX">✦</span>
-                    )}
                     {b.z !== 0 && (
                       <span className="mono" style={{ color: 'var(--warning)' }}>
                         Z:{b.z > 0 ? `+${b.z}` : b.z}
@@ -151,8 +148,9 @@ export function HierarchyPanel() {
                     )}
                     <button
                       type="button"
+                      className={`eye-btn ${b.visible ? '' : 'is-hidden'}`}
                       aria-label={b.visible ? 'Hide' : 'Show'}
-                      style={{ color: 'inherit', display: 'flex', opacity: b.visible ? 0.85 : 0.45 }}
+                      title={b.visible ? 'Hide' : 'Show'}
                       onClick={(e) => {
                         e.stopPropagation();
                         toggleBoneVisible([b.id]);
@@ -186,15 +184,15 @@ export function HierarchyPanel() {
       )}
 
       <div className="left-bottom-stack">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 2px', color: 'var(--muted-foreground)' }}>
-          <span className="mono">{bones.length} Bones</span>
-          <button type="button" style={{ color: 'var(--primary)', fontWeight: 600 }} onClick={resetPoseToRest}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 2px' }}>
+          <span className="count-chip">{bones.length} Bones</span>
+          <button type="button" className="reset-link" onClick={resetPoseToRest}>
             Reset Pose
           </button>
         </div>
         <div className="grid-2">
-          <button type="button" className="btn btn-danger-text" onClick={clearRig}>Clear Rig</button>
-          <button type="button" className="btn" onClick={loadDemoRig}>Demo Robot</button>
+          <button type="button" className="btn btn-sm btn-danger-text" onClick={clearRig}>Clear Rig</button>
+          <button type="button" className="btn btn-sm btn-success" onClick={loadDemoRig}>Demo Robot</button>
         </div>
       </div>
     </aside>

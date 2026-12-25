@@ -958,8 +958,7 @@ export function SpriteEditorView() {
           />
         </div>
 
-        <div className="panel-footer" style={{ justifyContent: 'space-between' }}>
-          <span>Hold Shift to snap straight (H/V · 90°)</span>
+        <div className="panel-footer">
           <span className="mono">{sheetCanvas.width} × {sheetCanvas.height} px · {slices.length} slices</span>
         </div>
       </div>
@@ -1016,7 +1015,7 @@ export function SpriteEditorView() {
               </div>
               <div className="grid-2">
                 <div className="num-field">
-                  <span className="scrub-lbl" style={{ color: '#ef4444' }} onPointerDown={(e) => startPivotScrub('pivotX', e)}>X</span>
+                  <span className="scrub-lbl" onPointerDown={(e) => startPivotScrub('pivotX', e)}>X</span>
                   <input
                     type="number"
                     step={0.02}
@@ -1028,7 +1027,7 @@ export function SpriteEditorView() {
                   />
                 </div>
                 <div className="num-field">
-                  <span className="scrub-lbl" style={{ color: '#22c55e' }} onPointerDown={(e) => startPivotScrub('pivotY', e)}>Y</span>
+                  <span className="scrub-lbl" onPointerDown={(e) => startPivotScrub('pivotY', e)}>Y</span>
                   <input
                     type="number"
                     step={0.02}

@@ -109,7 +109,7 @@ export function BoneVfxSection({ bone }: { bone: Bone }) {
 
         <div className="num-field-row">
           <div className="num-field" style={{ flex: 1 }}>
-            <span className="scrub-lbl" style={{ color: 'var(--muted-foreground)', width: 22 }}>α</span>
+            <span className="scrub-lbl">α</span>
             <input
               type="range"
               min={0}
@@ -117,20 +117,20 @@ export function BoneVfxSection({ bone }: { bone: Bone }) {
               step={0.05}
               value={opacity}
               onChange={(e) => updateBoneFx(bone.id, { opacity: parseFloat(e.target.value) })}
-              style={{ flex: 1, minWidth: 0, accentColor: 'var(--primary)' }}
+              style={{ flex: 1, minWidth: 0, margin: '0 4px', accentColor: 'var(--sel-border)' }}
             />
-            <span className="mono" style={{ width: 32, textAlign: 'right', fontSize: 11 }}>{opacity.toFixed(2)}</span>
+            <span className="mono" style={{ width: 32, textAlign: 'right', paddingRight: 4, fontSize: 11 }}>{opacity.toFixed(2)}</span>
           </div>
           <button
             type="button"
-            className="key-mini-btn"
+            className="key-mini-btn key-field-btn"
             title="Keyframe Opacity"
             onClick={() => {
               pushHistory();
               recordBoneTrack('alphaTracks', bone.id, time, { v: Number(opacity.toFixed(2)) });
             }}
           >
-            ◆+
+            ◆
           </button>
         </div>
 
@@ -141,7 +141,7 @@ export function BoneVfxSection({ bone }: { bone: Bone }) {
               aria-label="Tint color"
               value={tint}
               onChange={(e) => updateBoneFx(bone.id, { tint: e.target.value })}
-              style={{ width: 22, height: 20, border: 0, background: 'none', padding: 0, cursor: 'pointer', flexShrink: 0 }}
+              style={{ width: 22, height: 22, border: 0, borderRight: '2px solid var(--border)', background: 'none', padding: 0, cursor: 'pointer', flexShrink: 0 }}
             />
             <input
               type="range"
@@ -150,13 +150,13 @@ export function BoneVfxSection({ bone }: { bone: Bone }) {
               step={0.05}
               value={tintStrength}
               onChange={(e) => updateBoneFx(bone.id, { tint, tintStrength: parseFloat(e.target.value) })}
-              style={{ flex: 1, minWidth: 0, accentColor: 'var(--warning)' }}
+              style={{ flex: 1, minWidth: 0, margin: '0 4px', accentColor: 'var(--sel-border)' }}
             />
-            <span className="mono" style={{ width: 32, textAlign: 'right', fontSize: 11 }}>{tintStrength.toFixed(2)}</span>
+            <span className="mono" style={{ width: 32, textAlign: 'right', paddingRight: 4, fontSize: 11 }}>{tintStrength.toFixed(2)}</span>
           </div>
           <button
             type="button"
-            className="key-mini-btn"
+            className="key-mini-btn key-field-btn"
             title="Keyframe Tint Flash"
             onClick={() => {
               pushHistory();
@@ -164,7 +164,7 @@ export function BoneVfxSection({ bone }: { bone: Bone }) {
               recordBoneTrack('tintTracks', bone.id, time, { v: Number(tintStrength.toFixed(2)) });
             }}
           >
-            ◆+
+            ◆
           </button>
         </div>
       </div>
@@ -186,14 +186,14 @@ export function BoneVfxSection({ bone }: { bone: Bone }) {
           </select>
           <button
             type="button"
-            className="key-mini-btn"
+            className="key-mini-btn key-field-btn"
             title="Keyframe Sprite Swap"
             onClick={() => {
               pushHistory();
               recordBoneTrack('spriteTracks', bone.id, time, { spriteId: bone.spriteId ?? null });
             }}
           >
-            ◆+
+            ◆
           </button>
         </div>
       </div>
@@ -203,8 +203,7 @@ export function BoneVfxSection({ bone }: { bone: Bone }) {
         <div style={{ display: 'flex', gap: 4 }}>
           <button
             type="button"
-            className={`btn btn-sm ${trail?.enabled ? 'btn-primary' : ''}`}
-            style={{ flex: 1, padding: '3px 4px', fontSize: 11 }}
+            className={`vfx-pill ${trail?.enabled ? 'on' : ''}`}
             onClick={() => {
               pushHistory();
               updateBoneFx(bone.id, {
@@ -220,8 +219,7 @@ export function BoneVfxSection({ bone }: { bone: Bone }) {
           </button>
           <button
             type="button"
-            className={`btn btn-sm ${particles?.enabled ? 'btn-primary' : ''}`}
-            style={{ flex: 1, padding: '3px 4px', fontSize: 11 }}
+            className={`vfx-pill ${particles?.enabled ? 'on' : ''}`}
             onClick={() => {
               pushHistory();
               updateBoneFx(bone.id, {
@@ -237,8 +235,7 @@ export function BoneVfxSection({ bone }: { bone: Bone }) {
           </button>
           <button
             type="button"
-            className={`btn btn-sm ${ring?.enabled ? 'btn-primary' : ''}`}
-            style={{ flex: 1, padding: '3px 4px', fontSize: 11 }}
+            className={`vfx-pill ${ring?.enabled ? 'on' : ''}`}
             onClick={() => {
               pushHistory();
               updateBoneFx(bone.id, {

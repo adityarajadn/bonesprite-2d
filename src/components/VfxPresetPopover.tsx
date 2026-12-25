@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { Sparkles } from 'lucide-react';
 import { VFX_PRESETS } from '../engine/vfx';
 import { useEditorStore } from '../store/useEditorStore';
 
@@ -37,12 +36,11 @@ export function VfxPresetPopover() {
         ref={btnRef}
         id="vfxPresetBtn"
         type="button"
-        className="btn btn-sm"
-        style={{ color: 'var(--cyan)', fontWeight: 600 }}
+        className={`btn btn-sm ${pos ? 'btn-yellow' : ''}`}
         onClick={toggle}
         title="Add VFX Preset"
       >
-        <Sparkles size={12} /> + VFX
+        + VFX
       </button>
 
       {pos && (

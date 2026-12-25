@@ -242,7 +242,7 @@ export function InspectorPanel() {
     recordBoneTrack('zTracks', b.id, time, { v: Math.round(b.z || 0) });
   };
 
-  const renderField = (f: FieldDef, onKey: () => void, keyTitle: string) => {
+  const renderField = (f: FieldDef, onKey: () => void, keyTitle: string, labelNode?: React.ReactNode) => {
     const numVal = typeof f.value === 'string' ? parseFloat(f.value) : f.value;
     const isEditing = editing?.prop === f.prop;
     const displayVal = b ? (isEditing ? editing.text : f.value) : '';
@@ -252,10 +252,10 @@ export function InspectorPanel() {
         <div className="num-field">
           <span
             className="scrub-lbl"
-            style={f.color ? { color: f.color } : { color: 'var(--muted-foreground)' }}
+            title={f.label}
             onPointerDown={(e) => startScrub(f.prop, numVal, e)}
           >
-            {f.label}
+            {labelNode ?? f.label}
           </span>
           <input
             id={f.id}
@@ -304,71 +304,94 @@ export function InspectorPanel() {
           title={`Add keyframe ${keyTitle} @ ${time.toFixed(2)}s`}
           onClick={onKey}
         >
-          ◆+
+          ◆
         </button>
       </div>
     );
   };
 
+  const hasVfx = !!(b?.vfx?.trail?.enabled || b?.vfx?.particles?.enabled || b?.vfx?.ring?.enabled);
+
   return (
-    <aside className="panel" style={{ opacity: b ? 1 : 0.65 }}>
-      <div className="panel-header">
+    <aside className="panel" style={{ opacity: b ? 1 : 0.72 }}>
+      <div className="panel-header panel-header-muted">
         <span className="panel-title">Inspector</span>
+        {hasVfx && <span className="vfx-badge">VFX ON</span>}
       </div>
 
       <div className="insp-body thin-scroll">
-        <div className="insp-section">
-          <div style={{ display: 'flex', gap: 6 }}>
-            <input
-              id="inspNameInput"
-              type="text"
-              className="text-input"
-              style={{ fontWeight: 600 }}
-              disabled={!b}
-              value={b?.name ?? ''}
-              onChange={(e) => b && renameBone(b.id, e.target.value)}
-            />
-            <button
-              type="button"
-              className="btn btn-danger-text"
-              disabled={!b}
-              onClick={() => deleteBoneSubtree(selectedBoneIds)}
-            >
-              Hapus
-            </button>
-          </div>
-          <div style={{ color: 'var(--muted-foreground)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {p ? `↳ ${p.name}` : b ? 'Root' : '—'}
-          </div>
-        </div>
-
-        <div className="insp-section">
-          <span className="insp-label">Transform (px)</span>
-          {renderField({ prop: 'posX', id: 'posXNum', label: 'X', color: '#ef4444', step: 1, value: dx, defVal: 0 }, keyPos, 'Transform X')}
-          {renderField({ prop: 'posY', id: 'posYNum', label: 'Y', color: '#22c55e', step: 1, value: dy, defVal: 0 }, keyPos, 'Transform Y')}
-        </div>
-
-        <div className="insp-section">
-          <span className="insp-label">Rotation (°)</span>
-          {renderField({ prop: 'rot', id: 'rotNum', label: '°', color: '#f59e0b', step: 1, value: b ? Math.round(b.rot) : 0, defVal: 0 }, keyRot, 'Rotation')}
-        </div>
-
-        <div className="insp-section">
-          <span className="insp-label">Scale (×)</span>
-          {renderField({ prop: 'scaleX', id: 'scaleXNum', label: 'X', color: '#ef4444', step: 0.05, value: b ? b.scaleX.toFixed(2) : '1.00', defVal: 1 }, keyScale, 'Scale X')}
-          {renderField({ prop: 'scaleY', id: 'scaleYNum', label: 'Y', color: '#22c55e', step: 0.05, value: b ? b.scaleY.toFixed(2) : '1.00', defVal: 1 }, keyScale, 'Scale Y')}
-          {renderField({ prop: 'scaleZ', id: 'scaleZNum', label: 'Z', color: '#3b82f6', step: 0.05, value: sz.toFixed(2), defVal: 1 }, keyScale, 'Scale Z')}
-        </div>
-
-        <div className="insp-section">
-          <span className="insp-label">Bone Length (px)</span>
-          {renderField({ prop: 'boneLen', id: 'boneLenNum', label: 'L', color: '#06b6d4', step: 1, value: curLen, defVal: defLen, min: 0, max: 220 }, keyLen, 'Bone Length')}
+        <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+          <input
+            id="inspNameInput"
+            type="text"
+            className="text-input"
+            style={{ fontWeight: 700, height: 28 }}
+            disabled={!b}
+            value={b?.name ?? ''}
+            onChange={(e) => b && renameBone(b.id, e.target.value)}
+          />
+          <button
+            type="button"
+            className="btn btn-icon btn-del-hover"
+            disabled={!b}
+            title="Hapus"
+            aria-label="Hapus"
+            onClick={() => deleteBoneSubtree(selectedBoneIds)}
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" shapeRendering="crispEdges">
+              <path d="M2 4h12" />
+              <path d="M6 2h4v2H6z" />
+              <path d="M4 4h8v10H4z" />
+              <line x1="6.5" y1="7" x2="6.5" y2="11.5" />
+              <line x1="9.5" y1="7" x2="9.5" y2="11.5" />
+            </svg>
+          </button>
         </div>
 
         <div className="insp-section">
           <div className="insp-label-row">
-            <span className="insp-label">Sprite Order (Layer)</span>
-            <span style={{ fontSize: 10, color: 'var(--muted-foreground)' }}>Tinggi = di atas</span>
+            <span className="insp-label">Transform (px)</span>
+            <span className="insp-label" style={{ opacity: 0.8 }}>{p ? `↳ ${p.name}` : b ? 'Root' : '—'}</span>
+          </div>
+          <div className="grid-2">
+            {renderField({ prop: 'posX', id: 'posXNum', label: 'X', step: 1, value: dx, defVal: 0 }, keyPos, 'Transform X')}
+            {renderField({ prop: 'posY', id: 'posYNum', label: 'Y', step: 1, value: dy, defVal: 0 }, keyPos, 'Transform Y')}
+          </div>
+        </div>
+
+        <div className="insp-section">
+          <span className="insp-label">Rotation (°)</span>
+          {renderField(
+            { prop: 'rot', id: 'rotNum', label: 'Rotation', step: 1, value: b ? Math.round(b.rot) : 0, defVal: 0 },
+            keyRot,
+            'Rotation',
+            (
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="square" strokeLinejoin="miter">
+                <path d="M21 12a9 9 0 1 1-3-6.7L21 8" />
+                <path d="M21 3v5h-5" />
+              </svg>
+            ),
+          )}
+        </div>
+
+        <div className="insp-section">
+          <span className="insp-label">Scale (×)</span>
+          <div className="grid-2">
+            {renderField({ prop: 'scaleX', id: 'scaleXNum', label: 'X', step: 0.05, value: b ? b.scaleX.toFixed(2) : '1.00', defVal: 1 }, keyScale, 'Scale X')}
+            {renderField({ prop: 'scaleY', id: 'scaleYNum', label: 'Y', step: 0.05, value: b ? b.scaleY.toFixed(2) : '1.00', defVal: 1 }, keyScale, 'Scale Y')}
+          </div>
+          {renderField({ prop: 'scaleZ', id: 'scaleZNum', label: 'Z', step: 0.05, value: sz.toFixed(2), defVal: 1 }, keyScale, 'Scale Z')}
+        </div>
+
+        <div className="insp-section">
+          <span className="insp-label">Bone Length (px)</span>
+          {renderField({ prop: 'boneLen', id: 'boneLenNum', label: 'L', step: 1, value: curLen, defVal: defLen, min: 0, max: 220 }, keyLen, 'Bone Length')}
+        </div>
+
+        <div className="insp-section">
+          <div className="insp-label-row">
+            <span className="insp-label">Sprite Order</span>
+            <span style={{ fontSize: 10, color: 'var(--muted-foreground)' }}>Tinggi = atas</span>
           </div>
           {renderField({ prop: 'z', id: 'zNum', label: 'Z', step: 1, value: b?.z ?? 0, defVal: 0, min: -999, max: 999 }, keyZ, 'Sprite Order')}
         </div>

@@ -59,22 +59,17 @@ export function McpPopover() {
         ref={btnRef}
         id="mcpBtn"
         type="button"
-        className="btn"
-        style={
-          isLive
-            ? { borderColor: 'var(--success)', color: 'var(--success)', fontWeight: 600 }
-            : undefined
-        }
+        className={`btn btn-icon mcp-btn ${isLive ? 'btn-success' : ''}`}
         onClick={toggle}
-        title="MCP Bridge"
+        title={`MCP Bridge (${mcp.status})`}
+        aria-label="MCP Bridge"
       >
         <span
           className="mcp-dot"
           style={{ background: dotColor }}
           aria-hidden="true"
         />
-        {isLive ? <PlugZap size={13} /> : <Plug size={13} />}
-        MCP
+        {isLive ? <PlugZap size={14} /> : <Plug size={14} />}
       </button>
 
       {openPos && (

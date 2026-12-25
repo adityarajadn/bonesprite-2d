@@ -341,55 +341,116 @@ export function TimelinePanel() {
             <span style={{ color: 'var(--muted-foreground)' }}>▾</span>
           </button>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 2, padding: 2, border: '1px solid var(--border)', borderRadius: 8, background: 'var(--content)' }}>
-            <button id="playBtn" type="button" className="btn btn-sm" style={{ borderColor: 'transparent' }} onClick={togglePlay}>
-              {playing ? '⏸ Pause' : '▶ Play'}
-            </button>
-            <button id="stopBtn" type="button" className="btn btn-sm" style={{ borderColor: 'transparent' }} onClick={stopPlayback}>
-              ■ Stop
-            </button>
-          </div>
+          <button
+            id="playBtn"
+            type="button"
+            className="btn btn-success btn-icon"
+            title={playing ? 'Pause (Space)' : 'Play (Space)'}
+            aria-label={playing ? 'Pause' : 'Play'}
+            onClick={togglePlay}
+          >
+            {playing ? (
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" shapeRendering="crispEdges">
+                <rect x="3" y="2" width="4" height="12" />
+                <rect x="9" y="2" width="4" height="12" />
+              </svg>
+            ) : (
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" shapeRendering="crispEdges">
+                <polygon points="4,2 14,8 4,14" />
+              </svg>
+            )}
+          </button>
+
+          <button
+            id="stopBtn"
+            type="button"
+            className="btn btn-icon"
+            title="Stop"
+            aria-label="Stop"
+            onClick={stopPlayback}
+          >
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" shapeRendering="crispEdges">
+              <rect x="3" y="3" width="10" height="10" />
+            </svg>
+          </button>
 
           <button
             id="recBtn"
             type="button"
-            className="btn"
-            style={recording ? { background: 'var(--error)', borderColor: 'var(--error)', color: '#fff', fontWeight: 700 } : undefined}
+            className={`btn btn-icon ${recording ? 'btn-danger' : ''}`}
+            title={recording ? 'Record: ON (R)' : 'Record: OFF (R)'}
+            aria-label="Record"
             onClick={() => toggleFlag('recording')}
           >
-            <span className={`rec-dot ${recording ? 'live' : ''}`} /> REC
+            <svg width="12" height="12" viewBox="0 0 16 16" fill={recording ? 'currentColor' : 'var(--error)'}>
+              <circle cx="8" cy="8" r="5" />
+            </svg>
           </button>
 
-          <button type="button" className="btn" style={{ color: 'var(--warning)', fontWeight: 600 }} onClick={addPoseKeyForSelected}>
-            ◆ + Key Pose
+          <button
+            type="button"
+            className="btn btn-yellow btn-icon"
+            title="Add Key Pose (K)"
+            aria-label="Add Keyframe"
+            onClick={addPoseKeyForSelected}
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" shapeRendering="crispEdges">
+              <polygon points="6.5,2.5 11.5,8 6.5,13.5 1.5,8" fill="currentColor" stroke="none" />
+              <line x1="13" y1="3" x2="13" y2="8" />
+              <line x1="10.5" y1="5.5" x2="15.5" y2="5.5" />
+            </svg>
           </button>
-          <button type="button" className="btn" style={{ color: 'var(--muted-foreground)' }} onClick={deleteSelectedKeyframes}>
-            Hapus Key
+
+          <button
+            type="button"
+            className="btn btn-icon btn-del-hover"
+            title="Hapus Keyframe (Del)"
+            aria-label="Hapus Keyframe"
+            onClick={deleteSelectedKeyframes}
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" shapeRendering="crispEdges">
+              <path d="M2 4h12" />
+              <path d="M6 2h4v2H6z" />
+              <path d="M4 4h8v10H4z" />
+            </svg>
           </button>
+
           <button
             id="mocapBtn"
             type="button"
-            className="btn"
-            style={{ color: 'var(--primary)', fontWeight: 600 }}
+            className="btn btn-icon"
             onClick={() => setMocapModalOpen(true)}
-            title="Video Mocap (Demo Robot)"
+            title="Video Mocap"
+            aria-label="Video Mocap"
           >
-            <Video size={13} /> Mocap
+            <Video size={14} />
           </button>
+
           <McpPopover />
           {selectedKeys.length > 0 && <span className="badge-count">{selectedKeys.length}◆</span>}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--muted-foreground)' }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
-            <input type="checkbox" checked={loop} onChange={() => toggleFlag('loop')} style={{ accentColor: 'var(--primary)' }} />
-            Loop
-          </label>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+          <button
+            id="loopBtn"
+            type="button"
+            className={`btn btn-icon ${loop ? 'btn-success' : 'btn-icon-off'}`}
+            title={loop ? 'Loop: ON' : 'Loop: OFF'}
+            aria-label="Toggle Loop"
+            onClick={() => toggleFlag('loop')}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="square" strokeLinejoin="miter">
+              <path d="M17 2l4 4-4 4" />
+              <path d="M3 11v-5h18" />
+              <path d="M7 22l-4-4 4-4" />
+              <path d="M21 13v5H3" />
+            </svg>
+          </button>
 
           <div className="timeline-clock">
-            <span style={{ width: 40, textAlign: 'right' }}>{time.toFixed(2)}s</span>
+            <span style={{ width: 38, textAlign: 'right' }}>{time.toFixed(2)}s</span>
             <span style={{ color: 'var(--muted-foreground)' }}>|</span>
-            <span style={{ color: 'var(--warning)', fontWeight: 700 }}>End</span>
+            <span style={{ fontWeight: 700 }}>End</span>
             <input
               id="playEndInput"
               type="number"
@@ -442,7 +503,7 @@ export function TimelinePanel() {
       <div className="tl-scroll thin-scroll">
         <div className="tl-inner">
           <div className="tl-ruler-row">
-            <div className="tl-label-col" style={{ fontWeight: 600, color: 'var(--muted-foreground)' }}>Track</div>
+            <div className="tl-label-col px-label" style={{ color: 'var(--muted-foreground)' }}>Tracks</div>
             <div ref={rulerRef} id="timelineRuler" className="tl-ruler" onPointerDown={startScrubRuler}>
               {Array.from({ length: 9 }).map((_, i) => (
                 <div key={i} className="tl-tick" style={{ left: `${(i / 8) * 100}%` }}>
@@ -490,7 +551,6 @@ export function TimelinePanel() {
                     }}
                   >
                     <span className="truncate">{b.name}</span>
-                    <span className="mono" style={{ color: 'var(--muted-foreground)' }}>{merged.size}◆</span>
                   </button>
 
                   <div

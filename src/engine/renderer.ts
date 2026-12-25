@@ -533,8 +533,6 @@ export function drawCharacter(
             ctx.lineWidth = 1.5;
             ctx.stroke();
             ctx.setLineDash([]);
-          }
-          if (rootW) {
             drawTag(
               ctx,
               `IK Chain: ${rootB.name} → ${b.name} (${chain.length})`,

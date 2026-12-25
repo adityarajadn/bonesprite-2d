@@ -101,9 +101,9 @@ export function ExportView() {
           </select>
         </label>
 
-        <div className="grid-2">
+        <div style={{ display: 'grid', gridTemplateColumns: '94px minmax(0, 1fr)', gap: 6 }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontWeight: 600 }}>Frames (1–{MAX_FRAMES})</span>
+            <span style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>Frames (1–{MAX_FRAMES})</span>
             <input
               id="expFramesInput"
               type="number"

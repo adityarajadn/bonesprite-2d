@@ -11,7 +11,9 @@ const MODES: Array<{ id: EditorMode; label: string }> = [
 
 export function Header() {
   const mode = useEditorStore((s) => s.mode);
+  const theme = useEditorStore((s) => s.theme);
   const setMode = useEditorStore((s) => s.setMode);
+  const toggleTheme = useEditorStore((s) => s.toggleTheme);
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
   const canUndo = useEditorStore((s) => s.historyUndo.length > 0);
@@ -19,17 +21,33 @@ export function Header() {
 
   return (
     <header className="app-header">
-      <div className="brand">
-        <div className="brand-icon" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="6" cy="18" r="2.5" />
-            <circle cx="18" cy="6" r="2.5" />
-            <path d="M8 16l8-8" />
-            <path d="M4 14l2 2" />
-            <path d="M18 10l2-2" />
-          </svg>
-        </div>
-        <h1 className="brand-title">BoneSprite 2D</h1>
+      <div className="header-left">
+        <button
+          id="themeToggleBtn"
+          type="button"
+          className="btn btn-icon"
+          onClick={toggleTheme}
+          title={theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
+          aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+        >
+          {theme === 'dark' ? (
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" shapeRendering="crispEdges">
+              <rect x="5.5" y="5.5" width="5" height="5" fill="currentColor" stroke="none" />
+              <line x1="8" y1="1" x2="8" y2="3.2" />
+              <line x1="8" y1="12.8" x2="8" y2="15" />
+              <line x1="1" y1="8" x2="3.2" y2="8" />
+              <line x1="12.8" y1="8" x2="15" y2="8" />
+              <line x1="3" y1="3" x2="4.6" y2="4.6" />
+              <line x1="11.4" y1="11.4" x2="13" y2="13" />
+              <line x1="13" y1="3" x2="11.4" y2="4.6" />
+              <line x1="4.6" y1="11.4" x2="3" y2="13" />
+            </svg>
+          ) : (
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" shapeRendering="crispEdges">
+              <path d="M9 1a7 7 0 1 0 6 10.6A5.5 5.5 0 0 1 9 1z" />
+            </svg>
+          )}
+        </button>
       </div>
 
       <nav className="mode-tabs" role="tablist" aria-label="Editor modes">
@@ -49,11 +67,11 @@ export function Header() {
       </nav>
 
       <div className="header-actions">
-        <button id="undoBtn" type="button" className="btn" disabled={!canUndo} onClick={undo} title="Undo (Ctrl+Z)">
-          <Undo2 size={14} /> Undo
+        <button id="undoBtn" type="button" className="btn btn-sm" disabled={!canUndo} onClick={undo} title="Undo (Ctrl+Z)">
+          <Undo2 size={13} /> Undo
         </button>
-        <button id="redoBtn" type="button" className="btn" disabled={!canRedo} onClick={redo} title="Redo (Ctrl+Y)">
-          <Redo2 size={14} /> Redo
+        <button id="redoBtn" type="button" className="btn btn-sm" disabled={!canRedo} onClick={redo} title="Redo (Ctrl+Y)">
+          <Redo2 size={13} /> Redo
         </button>
       </div>
     </header>

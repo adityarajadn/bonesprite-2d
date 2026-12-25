@@ -1,28 +1,113 @@
 :root {
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-px: 'Silkscreen', 'Unifont', ui-monospace, monospace;
+  --font-ui: 'Pixelify Sans', 'Silkscreen', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: var(--font-ui);
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Godot-inspired Darker Studio Palette (Dark Mode Only) */
-  --background: #0c0e14;
-  --card: #161a24;
-  --card-elevated: #202634;
-  --card-border: #1e2432;
-  --content: #10131b;
-  --border: #2a3244;
-  --foreground: #e2e7f0;
-  --muted-foreground: #8d96a9;
-  --primary: #478cbf;
-  --primary-hover: #569bd0;
-  --primary-foreground: #ffffff;
-  --success: #45a86b;
-  --warning: #d89b3c;
-  --error: #df5d5d;
-  --cyan: #4fc3d9;
-  --code-foreground: #cdd6e6;
+  /* Classic Aseprite Default Theme (Light Crisp Panels + Steel Blue-Gray Frame) */
+  --background: #7d929e;
+  --frame-dark: #576770;
+  --card: #cfd6d8;
+  --card-elevated: #e4e9ea;
+  --panel-hi: #f7f9f9;
+  --card-border: #aeb8bc;
+  --panel-sh: #8a969b;
+  --content: #ffffff;
+  --well-dim: #e9eded;
+  --canvas-matte: #655561;
+  --border: #1e2026;
+  --foreground: #1e2026;
+  --muted-foreground: #464c56;
+  --ink-mute: #67707a;
 
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --shadow-popover: 0 18px 36px -8px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--border);
+  --btn-bg: #ffffff;
+  --btn-hi: #ffffff;
+  --btn-sh: #aeb8bc;
+  --tab-hi: #d5dcdf;
+  --ptab-ink: #262e33;
+
+  --sel-bg: #b4dcf5;
+  --sel-hi: #dcf0fc;
+  --sel-border: #3a7ca5;
+  --sel-sh: #73a9c9;
+  --sel-ink: #0e2c40;
+
+  --chk-a: #c2c6c7;
+  --chk-b: #9ea4a6;
+  --trow-sel: #ebf6fc;
+  --trow-grid: rgba(87, 103, 112, 0.25);
+  --tc-bg: #fff2a6;
+  --eye-hover: rgba(0, 0, 0, 0.06);
+  --link-color: #2b638a;
+
+  --primary: #3a7ca5;
+  --primary-hover: #4b91bd;
+  --primary-foreground: #ffffff;
+  --yellow: #ffdf5e;
+  --yellow-hi: #fff2a6;
+  --yellow-sh: #c99d1c;
+  --success: #6abe30;
+  --green-hi: #9ae064;
+  --green-sh: #427d19;
+  --warning: #df7126;
+  --error: #d95763;
+  --red-hi: #f08a94;
+  --red-sh: #942f3a;
+  --cyan: #48c9b0;
+  --code-foreground: #1e2026;
+
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --shadow-popover: 3px 3px 0 rgba(0, 0, 0, 0.28);
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  /* Aseprite Dark Mode Palette */
+  --background: #1e2228;
+  --frame-dark: #111418;
+  --card: #2f353d;
+  --card-elevated: #38404a;
+  --panel-hi: #4b5563;
+  --card-border: #252a31;
+  --panel-sh: #1b1f25;
+  --content: #1d2127;
+  --well-dim: #262b33;
+  --canvas-matte: #191519;
+  --border: #0d0f12;
+  --foreground: #e5ebf0;
+  --muted-foreground: #a5b0ba;
+  --ink-mute: #76828e;
+
+  --btn-bg: #3e4652;
+  --btn-hi: #556070;
+  --btn-sh: #22272e;
+  --tab-hi: #3f4854;
+  --ptab-ink: #b9c3cc;
+
+  --sel-bg: #2a4d66;
+  --sel-hi: #3c698a;
+  --sel-border: #6ab0de;
+  --sel-sh: #1b3446;
+  --sel-ink: #eaf6ff;
+
+  --chk-a: #3a3f47;
+  --chk-b: #2c3037;
+  --trow-sel: #223240;
+  --trow-grid: rgba(255, 255, 255, 0.08);
+  --tc-bg: #453a14;
+  --eye-hover: rgba(255, 255, 255, 0.09);
+  --link-color: #7bc0eb;
+
+  --primary: #6ab0de;
+  --primary-hover: #80bfeb;
+  --primary-foreground: #0b1822;
+  --yellow: #f0ca48;
+  --yellow-hi: #ffe680;
+  --yellow-sh: #a68110;
+  --code-foreground: #d8e2ec;
+
+  --shadow-popover: 3px 3px 0 rgba(0, 0, 0, 0.48);
   color-scheme: dark;
 }
