@@ -4,6 +4,7 @@ import { createDemoSpriteSheetCanvas } from '../engine/demoArt';
 import { clamp, distToSeg, normalizeDeg, snapAngle, snapOrthogonal } from '../engine/math';
 import { AXIS_X, AXIS_Y, AXIS_Z, ROT_COLOR, drawSliceThumbnail, drawTag } from '../engine/renderer';
 import { useEditorStore } from '../store/useEditorStore';
+import { PanelResizer } from './PanelResizer';
 import type { SpriteEditorTool, SpriteSlice } from '../types/editor';
 
 type SliceHandle = 'anchor' | 'tx' | 'ty' | 'txy' | 'sx' | 'sy' | 'sz' | 'rot';
@@ -248,6 +249,9 @@ export function SpriteEditorView() {
   const setMode = useEditorStore((s) => s.setMode);
   const setLeftTab = useEditorStore((s) => s.setLeftTab);
   const showToast = useEditorStore((s) => s.showToast);
+  const panelSizes = useEditorStore((s) => s.panelSizes);
+  const setPanelSize = useEditorStore((s) => s.setPanelSize);
+  const resetPanelSize = useEditorStore((s) => s.resetPanelSize);
 
   const [cols, setCols] = useState(4);
   const [rows, setRows] = useState(2);
@@ -256,11 +260,13 @@ export function SpriteEditorView() {
   const [snapGuide, setSnapGuide] = useState<SnapGuide | null>(null);
   const [editing, setEditing] = useState<{ prop: TransformProp; text: string } | null>(null);
   const [draftRect, setDraftRect] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const [fileDragOver, setFileDragOver] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dragRef = useRef<SliceDragState | null>(null);
   const shiftHeldRef = useRef(false);
   const lastPtRef = useRef<{ x: number; y: number } | null>(null);
+  const fileDragDepthRef = useRef(0);
 
   const sel = slices.find((s) => s.id === selectedSliceId) ?? null;
 
@@ -871,9 +877,13 @@ export function SpriteEditorView() {
     );
   };
 
-  const onFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
+  const loadSheetFile = (f: File) => {
+    const isImage = f.type.startsWith('image/') || /\.(png|webp|jpe?g|gif)$/i.test(f.name);
+    if (!isImage) {
+      showToast('Drop PNG / image file');
+      return;
+    }
+    const url = URL.createObjectURL(f);
     const img = new Image();
     img.onload = () => {
       const sc = Math.min(1, 720 / Math.max(img.width, img.height));
@@ -881,9 +891,52 @@ export function SpriteEditorView() {
       c.width = Math.round(img.width * sc);
       c.height = Math.round(img.height * sc);
       c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
       setSheetCanvas(c, true);
     };
-    img.src = URL.createObjectURL(f);
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      showToast('Failed to load image');
+    };
+    img.src = url;
+  };
+
+  const onFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (f) loadSheetFile(f);
+  };
+
+  const onStageDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    fileDragDepthRef.current += 1;
+    setFileDragOver(true);
+  };
+
+  const onStageDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const onStageDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    fileDragDepthRef.current = Math.max(0, fileDragDepthRef.current - 1);
+    if (fileDragDepthRef.current === 0) setFileDragOver(false);
+  };
+
+  const onStageDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.files?.length) {
+      fileDragDepthRef.current = 0;
+      setFileDragOver(false);
+      return;
+    }
+    e.preventDefault();
+    fileDragDepthRef.current = 0;
+    setFileDragOver(false);
+    const f = e.dataTransfer.files[0];
+    if (f) loadSheetFile(f);
   };
 
   const matchPreset = sel
@@ -893,8 +946,17 @@ export function SpriteEditorView() {
   const scaleZ = sel ? (sel.scaleX + sel.scaleY) / 2 : 1;
 
   return (
-    <section className="slicer-grid">
-      <div className="panel">
+    <section
+      className="slicer-grid"
+      style={{ gridTemplateColumns: `minmax(280px, 1fr) 6px ${panelSizes.slicerRightW}px` }}
+    >
+      <div
+        className="panel"
+        onDragEnter={onStageDragEnter}
+        onDragOver={onStageDragOver}
+        onDragLeave={onStageDragLeave}
+        onDrop={onStageDrop}
+      >
         <div className="panel-header">
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
             <label className="btn" style={{ cursor: 'pointer' }}>
@@ -925,7 +987,7 @@ export function SpriteEditorView() {
           </button>
         </div>
 
-        <div className="slicer-stage checker-bg">
+        <div className={`slicer-stage checker-bg ${fileDragOver ? 'drag-over' : ''}`}>
           <div className="viewport-toolbar">
             {SLICE_TOOLS.map((t) => (
               <button
@@ -956,12 +1018,27 @@ export function SpriteEditorView() {
               if (!dragRef.current) setHoverHandle(null);
             }}
           />
+
+          {fileDragOver && (
+            <div id="slicerDropOverlay" className="slicer-drop-overlay">
+              <span>Drop Image</span>
+            </div>
+          )}
         </div>
 
         <div className="panel-footer">
           <span className="mono">{sheetCanvas.width} × {sheetCanvas.height} px · {slices.length} slices</span>
         </div>
       </div>
+
+      <PanelResizer
+        direction="col"
+        invert
+        label="Resize sprite editor panel"
+        value={panelSizes.slicerRightW}
+        onChange={(v) => setPanelSize('slicerRightW', v)}
+        onReset={() => resetPanelSize('slicerRightW')}
+      />
 
       <aside className="panel">
         <div className="panel-header">
@@ -1075,7 +1152,7 @@ export function SpriteEditorView() {
           </div>
         </div>
 
-        <div className="assets-grid thin-scroll" style={{ flex: 1, maxHeight: 220 }}>
+        <div className="assets-grid thin-scroll" style={{ flex: 1, minHeight: 0, maxHeight: 'none' }}>
           {slices.map((s) => (
             <button
               key={s.id}

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   buildBoneMap,
-  getAncestorChain,
   getBoneTip,
   getGizmoGeom,
+  getIKChain,
   getSelectionAnchor,
   getTopSelectedBones,
   isDescendant,
@@ -94,6 +94,8 @@ export function Viewport2D() {
   const onionNext = useEditorStore((s) => s.onionNext);
   const onionStep = useEditorStore((s) => s.onionStep);
   const ikLock = useEditorStore((s) => s.ikLock);
+  const ikChainLen = useEditorStore((s) => s.ikChainLen);
+  const ikPullRoot = useEditorStore((s) => s.ikPullRoot);
   const zoom = useEditorStore((s) => s.zoom);
   const activeTool = useEditorStore((s) => s.activeTool);
   const mode = useEditorStore((s) => s.mode);
@@ -107,8 +109,11 @@ export function Viewport2D() {
 
   const toggleFlag = useEditorStore((s) => s.toggleFlag);
   const setOnionSettings = useEditorStore((s) => s.setOnionSettings);
+  const setIkSettings = useEditorStore((s) => s.setIkSettings);
   const [onionPopPos, setOnionPopPos] = useState<{ left: number; top: number } | null>(null);
+  const [ikPopPos, setIkPopPos] = useState<{ left: number; top: number } | null>(null);
   const onionBtnRef = useRef<HTMLButtonElement>(null);
+  const ikBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!onionPopPos) return;
@@ -116,6 +121,13 @@ export function Viewport2D() {
     window.addEventListener('click', close);
     return () => window.removeEventListener('click', close);
   }, [onionPopPos]);
+
+  useEffect(() => {
+    if (!ikPopPos) return;
+    const close = () => setIkPopPos(null);
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, [ikPopPos]);
   const resetView = useEditorStore((s) => s.resetView);
   const setActiveTool = useEditorStore((s) => s.setActiveTool);
   const setChainParentId = useEditorStore((s) => s.setChainParentId);
@@ -227,6 +239,7 @@ export function Viewport2D() {
       primaryId: s.selectedBoneId,
       activeTool: s.activeTool,
       ikLock: s.ikLock,
+      ikChainLen: s.ikChainLen,
       chainParentId: s.chainParentId,
       parentSourceId: s.parentSourceId,
       parentHoverId: s.parentHoverId,
@@ -240,6 +253,7 @@ export function Viewport2D() {
       anim: s.mode === 'animate' ? curAnim : null,
       time: s.time,
       easing: s.easing,
+      vfxTextures: s.vfxTextures,
     });
     runtimeRefs.lastWorld = world;
 
@@ -386,17 +400,18 @@ export function Viewport2D() {
           d.targetX,
           d.targetY,
           d.vpScale,
-          0.25,
+          s.ikPullRoot ? 1 : 0,
+          { maxChainBones: s.ikChainLen, pullRoot: s.ikPullRoot },
         );
         if (res) {
           d.ikChainIds = res.chainIds;
           s.setBonesLive(
             d.startBones.map((bn) => {
               const nextRot = res.rotations[bn.id];
-              const isRoot = bn.id === res.rootId;
-              if (!isRoot && nextRot === undefined) return bn;
+              const moveRoot = bn.id === res.rootId && res.rootMoved;
+              if (!moveRoot && nextRot === undefined) return bn;
               const patch: Partial<Bone> = {};
-              if (isRoot) {
+              if (moveRoot) {
                 patch.x = res.rootX;
                 patch.y = res.rootY;
                 if (s.mode === 'rig') {
@@ -516,8 +531,11 @@ export function Viewport2D() {
     window.addEventListener('keydown', onKeyChange);
     window.addEventListener('keyup', onKeyChange);
     window.addEventListener('blur', onBlur);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => drawNow()) : null;
+    if (ro && canvasRef.current) ro.observe(canvasRef.current);
     return () => {
       unsub();
+      ro?.disconnect();
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKeyChange);
       window.removeEventListener('keyup', onKeyChange);
@@ -696,7 +714,7 @@ export function Viewport2D() {
           parentSY: tw.parentSY || 1,
         };
       });
-      const chainIds = useIK ? getAncestorChain(s.bones, anchor.bone.id).map((cb) => cb.id) : [];
+      const chainIds = useIK ? getIKChain(s.bones, anchor.bone.id, s.ikChainLen).map((cb) => cb.id) : [];
       dragRef.current = {
         handle,
         boneId: anchor.bone.id,
@@ -964,13 +982,38 @@ export function Viewport2D() {
           >
             Bones
           </button>
-          <button
-            type="button"
-            className={`btn btn-sm ${ikLock ? 'btn-yellow' : ''}`}
-            onClick={() => toggleFlag('ikLock')}
-          >
-            IK Lock
-          </button>
+          <div className="onion-split">
+            <button
+              id="ikToggleBtn"
+              type="button"
+              className={`btn btn-sm ${ikLock ? 'btn-yellow' : ''}`}
+              onClick={() => toggleFlag('ikLock')}
+            >
+              IK Lock
+            </button>
+            <button
+              ref={ikBtnRef}
+              id="ikSettingsBtn"
+              type="button"
+              className={`btn btn-sm ${ikLock ? 'btn-yellow' : ''}`}
+              aria-label="IK settings"
+              onClick={(e) => {
+                e.stopPropagation();
+                setOnionPopPos(null);
+                if (ikPopPos) {
+                  setIkPopPos(null);
+                  return;
+                }
+                const r = ikBtnRef.current!.getBoundingClientRect();
+                setIkPopPos({
+                  left: Math.max(8, Math.min(r.left - 110, window.innerWidth - 218)),
+                  top: r.bottom + 6,
+                });
+              }}
+            >
+              ▾
+            </button>
+          </div>
           <div className="onion-split">
             <button
               id="onionToggleBtn"
@@ -988,6 +1031,7 @@ export function Viewport2D() {
               aria-label="Onion skin settings"
               onClick={(e) => {
                 e.stopPropagation();
+                setIkPopPos(null);
                 if (onionPopPos) {
                   setOnionPopPos(null);
                   return;
@@ -1016,6 +1060,52 @@ export function Viewport2D() {
           <button type="button" className="btn btn-sm" onClick={resetView}>Reset View</button>
         </div>
       </div>
+
+      {ikPopPos && (
+        <div
+          id="ikPopover"
+          className="popover-menu onion-popover"
+          style={{ left: ikPopPos.left, top: ikPopPos.top }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="popover-header">IK Chain</div>
+          <div className="mcp-pop-body">
+            <div className="mocap-field">
+              <span className="insp-label">Chain Bones</span>
+              <div style={{ display: 'flex', gap: 4 }}>
+                {[
+                  { val: 2, label: '2' },
+                  { val: 3, label: '3' },
+                  { val: 0, label: 'Full' },
+                ].map((opt) => (
+                  <button
+                    key={opt.label}
+                    id={`ikChainBtn-${opt.label.toLowerCase()}`}
+                    type="button"
+                    className={`vfx-pill ${ikChainLen === opt.val ? 'on' : ''}`}
+                    onClick={() => setIkSettings({ ikChainLen: opt.val })}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label
+              className="mocap-check"
+              style={{ fontSize: 11, color: 'var(--foreground)' }}
+              title="Only shifts skeleton Root when pulling beyond max reach (never inside slack)"
+            >
+              <input
+                id="ikPullRootCheck"
+                type="checkbox"
+                checked={ikPullRoot}
+                onChange={(e) => setIkSettings({ ikPullRoot: e.target.checked })}
+              />
+              <span>Pull Root (past reach)</span>
+            </label>
+          </div>
+        </div>
+      )}
 
       {onionPopPos && (
         <div

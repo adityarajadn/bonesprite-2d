@@ -679,6 +679,10 @@ function handleRpc(method: string, params: Record<string, unknown> = {}): unknow
       if (!bw) throw new Error(`No transform for "${bone.id}"`);
       const targetX = params.absolute ? Number(params.dx) : bw.x + Number(params.dx);
       const targetY = params.absolute ? Number(params.dy) : bw.y + Number(params.dy);
+      const hasOverride = params.rootFollow !== undefined;
+      const pullRoot = hasOverride ? Number(params.rootFollow) > 0 : cur.ikPullRoot;
+      const rootFollow = hasOverride ? clamp(Number(params.rootFollow), 0, 1) : (cur.ikPullRoot ? 1 : 0);
+      const maxChainBones = params.maxChainBones !== undefined ? Math.max(0, Math.round(Number(params.maxChainBones))) : cur.ikChainLen;
       const res = solveChainIK(
         cur.bones,
         world,
@@ -686,14 +690,15 @@ function handleRpc(method: string, params: Record<string, unknown> = {}): unknow
         targetX,
         targetY,
         1,
-        params.rootFollow !== undefined ? clamp(Number(params.rootFollow), 0, 1) : 0.25,
+        rootFollow,
+        { maxChainBones, pullRoot },
       );
       if (!res) throw new Error(`Bone "${bone.name}" has no ancestor chain for IK.`);
       cur.pushHistory();
       const prevMap = buildBoneMap(cur.bones);
       const nextBones = cur.bones.map((bn) => {
         const nr = res.rotations[bn.id];
-        const isRoot = bn.id === res.rootId;
+        const isRoot = bn.id === res.rootId && res.rootMoved;
         if (!isRoot && nr === undefined) return bn;
         const patch: Partial<Bone> = {};
         if (isRoot) {

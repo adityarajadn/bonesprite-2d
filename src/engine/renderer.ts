@@ -5,6 +5,7 @@ import type {
   EasingMode,
   PoseOverride,
   SpriteSlice,
+  VfxTextureAsset,
   ViewportTool,
   WorldTransform,
 } from '../types/editor';
@@ -12,9 +13,9 @@ import { drawBuiltinPart, drawRoundRect } from './demoArt';
 import {
   buildBoneMap,
   computeWorldTransforms,
-  getAncestorChain,
   getBoneTip,
   getGizmoGeom,
+  getIKChain,
   getSelectionAnchor,
   isDescendant,
 } from './hierarchy';
@@ -182,6 +183,7 @@ export interface DrawCharacterOpts {
   primaryId?: string | null;
   activeTool?: ViewportTool;
   ikLock?: boolean;
+  ikChainLen?: number;
   chainParentId?: string | null;
   parentSourceId?: string | null;
   parentHoverId?: string | null;
@@ -195,6 +197,7 @@ export interface DrawCharacterOpts {
   anim?: AnimationClip | null;
   time?: number;
   easing?: EasingMode;
+  vfxTextures?: Record<string, VfxTextureAsset>;
 }
 
 let onionOffscreen: HTMLCanvasElement | null = null;
@@ -273,6 +276,7 @@ export function drawCharacter(
     primaryId = null,
     activeTool = 'transform',
     ikLock = true,
+    ikChainLen = 2,
     chainParentId = null,
     parentSourceId = null,
     parentHoverId = null,
@@ -286,8 +290,10 @@ export function drawCharacter(
     anim = null,
     time = 0,
     easing = 'easeInOut',
+    vfxTextures,
   } = opts;
 
+  const texCtx = { vfxTextures, sheetCanvas, slices };
   const world = computeWorldTransforms(bones, rootX, rootY, scaleFactor, poseOverride);
   const sMap: Record<string, SpriteSlice> = {};
   for (const s of slices) sMap[s.id] = s;
@@ -307,7 +313,7 @@ export function drawCharacter(
       if (!b.visible || !b.vfx?.trail?.enabled) continue;
       const op = clamp(poseOverride?.[b.id]?.opacity ?? b.opacity ?? 1, 0, 1);
       if (op <= 0.01) continue;
-      drawBoneTrail(ctx, bones, anim, time, easing, b, b.vfx.trail, rootX, rootY, scaleFactor, op);
+      drawBoneTrail(ctx, bones, anim, time, easing, b, b.vfx.trail, rootX, rootY, scaleFactor, op, texCtx);
     }
   }
 
@@ -374,8 +380,8 @@ export function drawCharacter(
 
     // Draw deterministic VFX particles and expanding shockwave rings anchored to this bone.
     if (!isGhost && op > 0.005) {
-      if (b.vfx?.ring?.enabled) drawBoneRing(ctx, t, time, b.vfx.ring, scaleFactor, op);
-      if (b.vfx?.particles?.enabled) drawBoneParticles(ctx, t, time, b.vfx.particles, scaleFactor, op);
+      if (b.vfx?.ring?.enabled) drawBoneRing(ctx, t, time, b.vfx.ring, scaleFactor, op, texCtx);
+      if (b.vfx?.particles?.enabled) drawBoneParticles(ctx, t, time, b.vfx.particles, scaleFactor, op, texCtx);
     }
   }
 
@@ -488,7 +494,7 @@ export function drawCharacter(
 
       if (activeTool === 'transform') {
         if (useIK && b.parent) {
-          const chain = getAncestorChain(bones, b.id).filter((cb) => !!world[cb.id]);
+          const chain = getIKChain(bones, b.id, ikChainLen).filter((cb) => !!world[cb.id]);
           const rootB = chain[0];
           const rootW = rootB ? world[rootB.id] : undefined;
           let reach = 0;
@@ -609,6 +615,7 @@ export interface RenderSpriteSheetOpts {
   drawGuides?: boolean;
   cellMode?: 'matchAll' | 'single';
   allAnimations?: Record<string, AnimationClip>;
+  vfxTextures?: Record<string, VfxTextureAsset>;
 }
 
 const BUILTIN_PART_BOUNDS: Record<BuiltinPartKey, [number, number, number, number]> = {
@@ -625,7 +632,7 @@ const BUILTIN_PART_BOUNDS: Record<BuiltinPartKey, [number, number, number, numbe
   shin_r: [-10, -6, 18, 50],
 };
 
-function computeCharacterBounds(
+export function computeCharacterBounds(
   bones: Bone[],
   slices: SpriteSlice[],
   poseOverride: Record<string, PoseOverride>,
@@ -816,6 +823,7 @@ export function renderSpriteSheetToCanvas(
       anim,
       time: t,
       easing,
+      vfxTextures: opts.vfxTextures,
     });
     ctx.restore();
 

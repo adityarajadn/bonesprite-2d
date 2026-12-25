@@ -161,19 +161,40 @@ export function getAncestorChain(bones: Bone[], targetId: string): Bone[] {
   return chain;
 }
 
+/**
+ * Returns the active IK bone chain ordered from chain-root down to targetId (inclusive).
+ * When maxChainBones >= 2, stops climbing before Root so posing a limb doesn't drag Pelvis/torso.
+ * Passing 0 (or < 2) uses the full ancestor chain up to Root.
+ */
+export function getIKChain(bones: Bone[], targetId: string, maxChainBones = 2): Bone[] {
+  const full = getAncestorChain(bones, targetId);
+  if (maxChainBones >= 2 && full.length > maxChainBones) {
+    return full.slice(full.length - maxChainBones);
+  }
+  return full;
+}
+
+export interface ChainIKOptions {
+  /** Maximum bones in the active chain (e.g. 2 for limb-only, 3 for shoulder+torso). 0 = full chain to root. */
+  maxChainBones?: number;
+  /** Pull true skeleton root ONLY when target exceeds max reach. Never shifts root while inside slack. */
+  pullRoot?: boolean;
+}
+
 export interface ChainIKResult {
   chainIds: string[];
   rootId: string;
   rootX: number;
   rootY: number;
+  rootMoved: boolean;
   rotations: Record<string, number>;
 }
 
 /**
- * Full-chain coupled FABRIK solver with soft root follow-through.
- * Pulling a leaf bone (e.g. Shin_L) rotates all ancestors up to Root (Pelvis)
- * and shifts Root subtly inside reach (or tautly beyond reach), so every
- * connected limb across the skeleton reacts together while keeping bone lengths rigid.
+ * Configurable-chain FABRIK solver.
+ * - Stops climbing ancestors at `maxChainBones` so dragging a limb leaves Pelvis/body still.
+ * - Keeps the chain anchor strictly pinned inside reach (zero inward push/pull while slack exists).
+ * - Only pulls a true skeleton root (`parent === null`) when stretched beyond max reach AND `pullRoot` is enabled.
  */
 export function solveChainIK(
   startBones: Bone[],
@@ -182,13 +203,21 @@ export function solveChainIK(
   targetX: number,
   targetY: number,
   vpScale: number,
-  rootFollow = 0.25,
+  rootFollow = 0,
+  opts: ChainIKOptions = {},
 ): ChainIKResult | null {
-  const chain = getAncestorChain(startBones, draggedBoneId);
+  const maxChainBones = opts.maxChainBones ?? 0;
+  const chain = getIKChain(startBones, draggedBoneId, maxChainBones);
   if (chain.length < 2) return null;
   for (const b of chain) {
     if (!startWorld[b.id]) return null;
   }
+
+  const map = buildBoneMap(startBones);
+  const rootBone = chain[0];
+  const isTrueRoot = !rootBone.parent || !map[rootBone.parent];
+  const allowPullRoot = isTrueRoot && (opts.pullRoot ?? rootFollow > 0.001);
+  const pullRatio = opts.pullRoot ? (rootFollow > 0.001 ? rootFollow : 1) : rootFollow;
 
   const m = chain.length - 1;
   const P = chain.map((b) => ({ x: startWorld[b.id].x, y: startWorld[b.id].y }));
@@ -229,51 +258,44 @@ export function solveChainIK(
     }
   };
 
-  const targetDist = Math.hypot(targetX - startRoot.x, targetY - startRoot.y);
+  const dxT = targetX - startRoot.x;
+  const dyT = targetY - startRoot.y;
+  const targetDist = Math.hypot(dxT, dyT);
+
   if (targetDist >= totalLen - 0.01) {
-    // Beyond max reach: pull the whole chain including Root tautly to target.
-    backwardPass();
+    const ux = targetDist > 0.0001 ? dxT / targetDist : 1;
+    const uy = targetDist > 0.0001 ? dyT / targetDist : 0;
+    const overshoot = Math.max(0, targetDist - totalLen);
+    const rootShift = allowPullRoot ? overshoot * Math.max(0, Math.min(1, pullRatio)) : 0;
+    P[0] = { x: startRoot.x + ux * rootShift, y: startRoot.y + uy * rootShift };
+    for (let i = 0; i < m; i++) {
+      P[i + 1] = { x: P[i].x + ux * lengths[i], y: P[i].y + uy * lengths[i] };
+    }
   } else {
-    // Within reach: solve natural joint bend first, then pull Root softly so the whole body reacts.
-    for (let iter = 0; iter < 3; iter++) {
+    // Inside reach: keep chain anchor strictly pinned so bending inward never pushes/pulls the root.
+    for (let iter = 0; iter < 6; iter++) {
       backwardPass();
       forwardPass(startRoot);
     }
-    if (rootFollow > 0.001) {
-      backwardPass();
-      const freeRoot = { x: P[0].x, y: P[0].y };
-      const blendedRoot = {
-        x: startRoot.x + (freeRoot.x - startRoot.x) * rootFollow,
-        y: startRoot.y + (freeRoot.y - startRoot.y) * rootFollow,
-      };
-      if (Math.hypot(targetX - blendedRoot.x, targetY - blendedRoot.y) >= totalLen - 0.01) {
-        backwardPass();
-      } else {
-        for (let iter = 0; iter < 4; iter++) {
-          backwardPass();
-          forwardPass(blendedRoot);
-        }
-        // Keep cursor contact crisp while respecting rigid lengths from root.
-        P[0] = blendedRoot;
-      }
-    }
   }
 
-  const rootBone = chain[0];
   const rootParentWorld = rootBone.parent ? startWorld[rootBone.parent] : undefined;
   const rootBaseAngle = startWorld[rootBone.id].parentAngle || 0;
   const rootDX = P[0].x - startRoot.x;
   const rootDY = P[0].y - startRoot.y;
+  const rootMoved = allowPullRoot && Math.hypot(rootDX, rootDY) > 0.01;
   let rootX = rootBone.x;
   let rootY = rootBone.y;
-  if (rootParentWorld) {
-    const cos = Math.cos(-rootBaseAngle);
-    const sin = Math.sin(-rootBaseAngle);
-    rootX = Math.round(rootBone.x + (rootDX * cos - rootDY * sin) / rootParentWorld.sx);
-    rootY = Math.round(rootBone.y + (rootDX * sin + rootDY * cos) / rootParentWorld.sy);
-  } else {
-    rootX = Math.round(rootBone.x + rootDX / Math.max(0.05, vpScale));
-    rootY = Math.round(rootBone.y + rootDY / Math.max(0.05, vpScale));
+  if (rootMoved) {
+    if (rootParentWorld) {
+      const cos = Math.cos(-rootBaseAngle);
+      const sin = Math.sin(-rootBaseAngle);
+      rootX = Math.round(rootBone.x + (rootDX * cos - rootDY * sin) / rootParentWorld.sx);
+      rootY = Math.round(rootBone.y + (rootDX * sin + rootDY * cos) / rootParentWorld.sy);
+    } else {
+      rootX = Math.round(rootBone.x + rootDX / Math.max(0.05, vpScale));
+      rootY = Math.round(rootBone.y + rootDY / Math.max(0.05, vpScale));
+    }
   }
 
   const rotations: Record<string, number> = {};
@@ -301,6 +323,7 @@ export function solveChainIK(
     rootId: rootBone.id,
     rootX,
     rootY,
+    rootMoved,
     rotations,
   };
 }

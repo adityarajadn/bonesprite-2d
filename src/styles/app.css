@@ -60,6 +60,13 @@ input[type='number'] {
   min-height: 100vh;
 }
 
+@media (min-width: 1081px) {
+  .app-shell {
+    height: 100vh;
+    overflow: hidden;
+  }
+}
+
 /* Header: top-left theme toggle, centered 4 folder tabs, right Undo/Redo */
 .app-header {
   display: grid;
@@ -380,30 +387,127 @@ input[type='number'] {
 }
 
 /* Main Grid Layouts */
+.editor-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .editor-grid {
+  flex: 1;
+  min-height: 0;
   display: grid;
-  grid-template-columns: 242px minmax(0, 1fr) 274px;
-  gap: 6px;
+  grid-template-columns: 242px 6px minmax(260px, 1fr) 6px 274px;
+  gap: 0;
   align-items: stretch;
+  overflow: hidden;
 }
 
 .slicer-grid {
+  flex: 1;
+  min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 330px;
-  gap: 6px;
+  grid-template-columns: minmax(280px, 1fr) 6px 330px;
+  gap: 0;
+  align-items: stretch;
+  overflow: hidden;
 }
 
 .export-grid {
+  flex: 1;
+  min-height: 0;
   display: grid;
-  grid-template-columns: 270px minmax(0, 1fr);
-  gap: 6px;
+  grid-template-columns: 260px 6px minmax(240px, 1fr) 6px 440px;
+  gap: 0;
+  align-items: stretch;
+  overflow: hidden;
+}
+
+.editor-grid > .panel,
+.slicer-grid > .panel,
+.export-grid > .panel {
+  min-height: 0;
+}
+
+/* Draggable Panel Resizers */
+.panel-resizer {
+  position: relative;
+  z-index: 15;
+  flex-shrink: 0;
+  background: transparent;
+  touch-action: none;
+}
+
+.panel-resizer::after {
+  content: '';
+  position: absolute;
+  background: transparent;
+  transition: background-color 80ms linear;
+}
+
+.panel-resizer-col {
+  width: 6px;
+  cursor: col-resize;
+}
+
+.panel-resizer-col::after {
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+}
+
+.panel-resizer-row {
+  height: 6px;
+  width: 100%;
+  cursor: row-resize;
+}
+
+.panel-resizer-row::after {
+  left: 0;
+  right: 0;
+  top: 2px;
+  height: 2px;
+}
+
+.panel-resizer:hover::after,
+.panel-resizer.dragging::after {
+  background: var(--sel-border);
+}
+
+.export-sheet-body {
+  flex: 1;
+  min-height: 260px;
+  padding: 22px;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow:
+    inset 0 0 0 10px var(--canvas-matte),
+    inset 0 0 0 12px var(--border);
+}
+
+.export-sheet-canvas {
+  max-width: 100%;
+  height: auto;
+  border: 2px solid var(--border);
+  image-rendering: pixelated;
 }
 
 @media (max-width: 1080px) {
   .editor-grid,
   .slicer-grid,
   .export-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: 1fr !important;
+    gap: 6px;
+  }
+  .panel-resizer {
+    display: none;
+  }
+  .timeline-panel {
+    height: auto !important;
   }
 }
 
@@ -461,7 +565,7 @@ input[type='number'] {
   flex-direction: column;
   gap: 1px;
   overflow-y: auto;
-  max-height: 410px;
+  min-height: 0;
   flex: 1;
 }
 
@@ -573,9 +677,10 @@ input[type='number'] {
   box-shadow: inset 2px 2px 0 var(--card-border);
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
   gap: 6px;
   overflow-y: auto;
-  max-height: 410px;
+  min-height: 0;
 }
 
 .asset-card {
@@ -657,7 +762,7 @@ input[type='number'] {
 .viewport-stage {
   position: relative;
   flex: 1;
-  min-height: 465px;
+  min-height: 280px;
   overflow: hidden;
   user-select: none;
   box-shadow:
@@ -976,7 +1081,7 @@ input[type='number'] {
   align-items: center;
   justify-content: center;
   overflow: auto;
-  min-height: 465px;
+  min-height: 280px;
   padding: 62px 18px 18px;
   user-select: none;
   box-shadow:
@@ -988,6 +1093,33 @@ input[type='number'] {
   border: 2px solid var(--border);
   max-width: 100%;
   cursor: crosshair;
+}
+
+.slicer-stage.drag-over {
+  outline: 3px dashed var(--sel-border);
+  outline-offset: -14px;
+}
+
+.slicer-drop-overlay {
+  pointer-events: none;
+  position: absolute;
+  inset: 14px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(91, 155, 213, 0.24);
+  border: 2px dashed var(--sel-border);
+}
+
+.slicer-drop-overlay span {
+  padding: 8px 16px;
+  background: var(--yellow);
+  color: #2b1f00;
+  border: 2px solid var(--border);
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.28);
+  font-family: var(--font-px);
+  font-size: 11px;
 }
 
 .anchor-grid-box {
@@ -1091,9 +1223,15 @@ input[type='number'] {
   border-color: var(--sel-border);
 }
 
+.timeline-panel {
+  min-height: 120px;
+  max-height: calc(100vh - 210px);
+}
+
 .tl-scroll {
   overflow: auto;
-  max-height: 220px;
+  flex: 1;
+  min-height: 0;
 }
 
 .tl-inner {
@@ -1605,7 +1743,8 @@ input[type='number'] {
 }
 
 .vfx-mini-lbl input {
-  width: 48px;
+  width: 44px;
+  min-width: 0;
   padding: 2px 4px;
   border: 1px solid var(--border);
   background: var(--content);
@@ -1613,6 +1752,29 @@ input[type='number'] {
   font-family: var(--font-mono);
   font-size: 11px;
   text-align: right;
+}
+
+.vfx-tex-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.vfx-tex-thumb {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  image-rendering: pixelated;
+}
+
+.vfx-tex-btn {
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  flex-shrink: 0;
+  cursor: pointer;
 }
 
 .vfx-color {

@@ -46,6 +46,7 @@ export interface BoneTrailConfig {
   samples: number;
   useTip: boolean;
   blendMode: BoneBlendMode;
+  textureId?: string | null;
 }
 
 export type ParticleShape = 'circle' | 'spark' | 'ring' | 'square';
@@ -67,6 +68,7 @@ export interface BoneParticleConfig {
   loop: boolean;
   startTime: number;
   seed: number;
+  textureId?: string | null;
 }
 
 export interface BoneRingConfig {
@@ -78,6 +80,24 @@ export interface BoneRingConfig {
   thickness: number;
   color: string;
   blendMode: BoneBlendMode;
+  textureId?: string | null;
+}
+
+export interface VfxTextureAsset {
+  id: string;
+  name: string;
+  dataUrl: string;
+  width: number;
+  height: number;
+}
+
+export interface PanelSizes {
+  leftW: number;
+  rightW: number;
+  timelineH: number;
+  slicerRightW: number;
+  exportLeftW: number;
+  exportRightW: number;
 }
 
 export interface BoneVfxConfig {

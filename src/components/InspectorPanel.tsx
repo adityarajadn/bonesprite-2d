@@ -68,16 +68,17 @@ export function InspectorPanel() {
           parentW.x + tdx * parentW.vpScale,
           parentW.y + tdy * parentW.vpScale,
           parentW.vpScale,
-          0.25,
+          s.ikPullRoot ? 1 : 0,
+          { maxChainBones: s.ikChainLen, pullRoot: s.ikPullRoot },
         );
         if (res) {
           const prevMap = buildBoneMap(s.bones);
           const nextBones = s.bones.map((bn) => {
             const nextRot = res.rotations[bn.id];
-            const isRoot = bn.id === res.rootId;
-            if (!isRoot && nextRot === undefined) return bn;
+            const moveRoot = bn.id === res.rootId && res.rootMoved;
+            if (!moveRoot && nextRot === undefined) return bn;
             const patch: Partial<typeof bn> = {};
-            if (isRoot) {
+            if (moveRoot) {
               patch.x = res.rootX;
               patch.y = res.rootY;
               if (s.mode === 'rig') {
@@ -94,7 +95,7 @@ export function InspectorPanel() {
           setBonesLive(nextBones);
           if (commit && s.mode === 'animate' && s.recording) {
             const prevRoot = prevMap[res.rootId];
-            if (prevRoot && (prevRoot.x !== res.rootX || prevRoot.y !== res.rootY)) {
+            if (res.rootMoved && prevRoot && (prevRoot.x !== res.rootX || prevRoot.y !== res.rootY)) {
               recordBoneTrack('posTracks', res.rootId, s.time, { x: Math.round(res.rootX), y: Math.round(res.rootY) }, true);
             }
             for (const [bid, deg] of Object.entries(res.rotations)) {

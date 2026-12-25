@@ -6,6 +6,7 @@ import { HierarchyPanel } from './components/HierarchyPanel';
 import { InspectorPanel } from './components/InspectorPanel';
 import { MocapModal } from './components/MocapModal';
 import { NewAnimModal } from './components/NewAnimModal';
+import { PanelResizer } from './components/PanelResizer';
 import { SpriteEditorView } from './components/SpriteEditorView';
 import { TimelinePanel } from './components/TimelinePanel';
 import { Toast } from './components/Toast';
@@ -16,6 +17,9 @@ import { useEditorStore } from './store/useEditorStore';
 
 export function App() {
   const mode = useEditorStore((s) => s.mode);
+  const panelSizes = useEditorStore((s) => s.panelSizes);
+  const setPanelSize = useEditorStore((s) => s.setPanelSize);
+  const resetPanelSize = useEditorStore((s) => s.resetPanelSize);
 
   useEffect(() => {
     initMcpAutoConnect();
@@ -140,14 +144,42 @@ export function App() {
       {mode === 'slicer' && <SpriteEditorView />}
 
       {(mode === 'rig' || mode === 'animate') && (
-        <>
-          <div className="editor-grid">
+        <div className="editor-workspace">
+          <div
+            className="editor-grid"
+            style={{
+              gridTemplateColumns: `${panelSizes.leftW}px 6px minmax(260px, 1fr) 6px ${panelSizes.rightW}px`,
+            }}
+          >
             <HierarchyPanel />
+            <PanelResizer
+              direction="col"
+              label="Resize hierarchy panel"
+              value={panelSizes.leftW}
+              onChange={(v) => setPanelSize('leftW', v)}
+              onReset={() => resetPanelSize('leftW')}
+            />
             <Viewport2D />
+            <PanelResizer
+              direction="col"
+              invert
+              label="Resize inspector panel"
+              value={panelSizes.rightW}
+              onChange={(v) => setPanelSize('rightW', v)}
+              onReset={() => resetPanelSize('rightW')}
+            />
             <InspectorPanel />
           </div>
+          <PanelResizer
+            direction="row"
+            invert
+            label="Resize timeline panel"
+            value={panelSizes.timelineH}
+            onChange={(v) => setPanelSize('timelineH', v)}
+            onReset={() => resetPanelSize('timelineH')}
+          />
           <TimelinePanel />
-        </>
+        </div>
       )}
 
       {mode === 'export' && <ExportView />}

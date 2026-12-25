@@ -18,6 +18,7 @@ export function TimelinePanel() {
   const loop = useEditorStore((s) => s.loop);
   const selectedBoneIds = useEditorStore((s) => s.selectedBoneIds);
   const selectedKeys = useEditorStore((s) => s.selectedKeys);
+  const panelSizes = useEditorStore((s) => s.panelSizes);
 
   const setLastFocusPane = useEditorStore((s) => s.setLastFocusPane);
   const togglePlay = useEditorStore((s) => s.togglePlay);
@@ -322,7 +323,8 @@ export function TimelinePanel() {
   return (
     <section
       id="timelinePanel"
-      className={`panel ${mode === 'rig' ? 'timeline-dim' : ''}`}
+      className={`panel timeline-panel ${mode === 'rig' ? 'timeline-dim' : ''}`}
+      style={{ height: panelSizes.timelineH }}
       onPointerDown={() => setLastFocusPane('timeline')}
     >
       <div className="panel-header">

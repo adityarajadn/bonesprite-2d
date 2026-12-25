@@ -7,10 +7,59 @@ import type {
   BoneTrailConfig,
   BoneVfxConfig,
   EasingMode,
+  SpriteSlice,
+  VfxTextureAsset,
   WorldTransform,
 } from '../types/editor';
 import { computeWorldTransforms, getBoneTip } from './hierarchy';
 import { clamp, computePoseForTime } from './math';
+
+export interface VfxTextureContext {
+  vfxTextures?: Record<string, VfxTextureAsset>;
+  sheetCanvas?: HTMLCanvasElement;
+  slices?: SpriteSlice[];
+}
+
+interface ResolvedTexture {
+  img: CanvasImageSource;
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+}
+
+const texImageCache = new Map<string, HTMLImageElement>();
+
+export function preloadVfxTexture(dataUrl: string, img?: HTMLImageElement): HTMLImageElement {
+  if (img && img.complete && img.naturalWidth > 0) {
+    texImageCache.set(dataUrl, img);
+    return img;
+  }
+  const existing = texImageCache.get(dataUrl);
+  if (existing) return existing;
+  const created = new Image();
+  created.src = dataUrl;
+  texImageCache.set(dataUrl, created);
+  return created;
+}
+
+function resolveVfxTexture(
+  textureId: string | null | undefined,
+  texCtx?: VfxTextureContext,
+): ResolvedTexture | null {
+  if (!textureId || !texCtx) return null;
+  if (textureId.startsWith('slice:')) {
+    const sliceId = textureId.slice(6);
+    const sl = texCtx.slices?.find((s) => s.id === sliceId);
+    if (!sl || !texCtx.sheetCanvas) return null;
+    return { img: texCtx.sheetCanvas, sx: sl.x, sy: sl.y, sw: sl.w, sh: sl.h };
+  }
+  const asset = texCtx.vfxTextures?.[textureId];
+  if (!asset?.dataUrl) return null;
+  const img = preloadVfxTexture(asset.dataUrl);
+  if (!img.complete || img.naturalWidth <= 0) return null;
+  return { img, sx: 0, sy: 0, sw: img.naturalWidth, sh: img.naturalHeight };
+}
 
 export type VfxPresetId =
   | 'slash_arc'
@@ -249,6 +298,7 @@ export function drawBoneTrail(
   rootY: number,
   scaleFactor: number,
   opacityScale = 1,
+  texCtx?: VfxTextureContext,
 ): void {
   if (!cfg.enabled || cfg.samples < 2 || cfg.duration <= 0.01) return;
   const pts: Array<{ x: number; y: number }> = [];
@@ -269,8 +319,34 @@ export function drawBoneTrail(
   for (let i = 1; i < pts.length; i++) moved += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
   if (moved < 2) return;
 
+  const tex = resolveVfxTexture(cfg.textureId, texCtx);
   ctx.save();
   ctx.globalCompositeOperation = blendModeToCanvasOp(cfg.blendMode);
+
+  if (tex) {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i];
+      const p1 = pts[i + 1];
+      const dx = p1.x - p0.x;
+      const dy = p1.y - p0.y;
+      const segLen = Math.hypot(dx, dy);
+      if (segLen < 0.2) continue;
+      const f = i / (pts.length - 1);
+      const width = Math.max(1, cfg.width * scaleFactor * (1 - f * 0.85));
+      const alpha = clamp((1 - f) * 0.92 * opacityScale, 0, 1);
+      const mx = (p0.x + p1.x) * 0.5;
+      const my = (p0.y + p1.y) * 0.5;
+      ctx.save();
+      ctx.translate(mx, my);
+      ctx.rotate(Math.atan2(dy, dx));
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(tex.img, tex.sx, tex.sy, tex.sw, tex.sh, -segLen * 0.65, -width * 0.5, segLen * 1.3, width);
+      ctx.restore();
+    }
+    ctx.restore();
+    return;
+  }
+
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
@@ -297,6 +373,7 @@ export function drawBoneParticles(
   cfg: BoneParticleConfig,
   scaleFactor: number,
   opacityScale = 1,
+  texCtx?: VfxTextureContext,
 ): void {
   if (!cfg.enabled || cfg.count < 1 || cfg.lifetime <= 0.05) return;
   const rng = mulberry32(cfg.seed || 1);
@@ -304,6 +381,7 @@ export function drawBoneParticles(
   const life = clamp(cfg.lifetime, 0.1, 3);
   const baseRad = (cfg.angleDeg * Math.PI) / 180;
   const spreadRad = (cfg.spreadDeg * Math.PI) / 180;
+  const tex = resolveVfxTexture(cfg.textureId, texCtx);
 
   ctx.save();
   ctx.globalCompositeOperation = blendModeToCanvasOp(cfg.blendMode);
@@ -334,8 +412,19 @@ export function drawBoneParticles(
     const py = worldT.y + (vy * age + 0.5 * cfg.gravity * age * age) * scaleFactor;
     const size = Math.max(0.5, (cfg.sizeStart + (cfg.sizeEnd - cfg.sizeStart) * p) * scaleFactor);
     const alpha = (p < 0.12 ? p / 0.12 : 1 - (p - 0.12) / 0.88) * opacityScale;
-    const col = lerpColorCss(cfg.colorStart, cfg.colorEnd, p, alpha);
 
+    if (tex) {
+      const maxDim = Math.max(1, tex.sw, tex.sh);
+      const dw = size * (tex.sw / maxDim);
+      const dh = size * (tex.sh / maxDim);
+      ctx.save();
+      ctx.globalAlpha = clamp(alpha, 0, 1);
+      ctx.drawImage(tex.img, tex.sx, tex.sy, tex.sw, tex.sh, px - dw * 0.5, py - dh * 0.5, dw, dh);
+      ctx.restore();
+      continue;
+    }
+
+    const col = lerpColorCss(cfg.colorStart, cfg.colorEnd, p, alpha);
     ctx.fillStyle = col;
     ctx.strokeStyle = col;
     if (cfg.shape === 'circle') {
@@ -375,6 +464,7 @@ export function drawBoneRing(
   cfg: BoneRingConfig,
   scaleFactor: number,
   opacityScale = 1,
+  texCtx?: VfxTextureContext,
 ): void {
   if (!cfg.enabled || cfg.duration <= 0.05) return;
   const rel = time - cfg.startTime;
@@ -384,9 +474,21 @@ export function drawBoneRing(
   const r = Math.max(1, (cfg.radiusStart + (cfg.radiusEnd - cfg.radiusStart) * eased) * scaleFactor);
   const lw = Math.max(0.8, cfg.thickness * (1 - p * 0.75) * scaleFactor);
   const alpha = (1 - p) * opacityScale;
+  const tex = resolveVfxTexture(cfg.textureId, texCtx);
 
   ctx.save();
   ctx.globalCompositeOperation = blendModeToCanvasOp(cfg.blendMode);
+
+  if (tex) {
+    const maxDim = Math.max(1, tex.sw, tex.sh);
+    const dw = r * 2 * (tex.sw / maxDim);
+    const dh = r * 2 * (tex.sh / maxDim);
+    ctx.globalAlpha = clamp(alpha, 0, 1);
+    ctx.drawImage(tex.img, tex.sx, tex.sy, tex.sw, tex.sh, worldT.x - dw * 0.5, worldT.y - dh * 0.5, dw, dh);
+    ctx.restore();
+    return;
+  }
+
   ctx.strokeStyle = lerpColorCss(cfg.color, cfg.color, 0, alpha);
   ctx.lineWidth = lw;
   ctx.beginPath();

@@ -34,8 +34,10 @@ import {
   type KeyContextMenuState,
   type LeftTab,
   type MetaTab,
+  type PanelSizes,
   type SpriteSlice,
   type TrackKey,
+  type VfxTextureAsset,
   type ViewportTool,
 } from '../types/editor';
 
@@ -100,11 +102,60 @@ function applyThemeToDocument(theme: 'light' | 'dark'): void {
   if (meta) meta.setAttribute('content', theme === 'dark' ? '#1e2228' : '#7d929e');
 }
 
+const PANEL_SIZES_STORAGE_KEY = 'bs2d_panel_sizes';
+
+export const DEFAULT_PANEL_SIZES: PanelSizes = {
+  leftW: 242,
+  rightW: 274,
+  timelineH: 238,
+  slicerRightW: 330,
+  exportLeftW: 260,
+  exportRightW: 440,
+};
+
+export const PANEL_SIZE_BOUNDS: Record<keyof PanelSizes, [number, number]> = {
+  leftW: [180, 500],
+  rightW: [220, 520],
+  timelineH: [120, 560],
+  slicerRightW: [240, 620],
+  exportLeftW: [200, 480],
+  exportRightW: [240, 780],
+};
+
+function loadInitialPanelSizes(): PanelSizes {
+  const out: PanelSizes = { ...DEFAULT_PANEL_SIZES };
+  try {
+    const raw = localStorage.getItem(PANEL_SIZES_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<Record<keyof PanelSizes, number>>;
+      (Object.keys(DEFAULT_PANEL_SIZES) as Array<keyof PanelSizes>).forEach((k) => {
+        const v = Number(parsed?.[k]);
+        if (Number.isFinite(v)) {
+          const [minV, maxV] = PANEL_SIZE_BOUNDS[k];
+          out[k] = clamp(Math.round(v), minV, maxV);
+        }
+      });
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return out;
+}
+
+function persistPanelSizes(sizes: PanelSizes): void {
+  try {
+    localStorage.setItem(PANEL_SIZES_STORAGE_KEY, JSON.stringify(sizes));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 let toastTimer: number | null = null;
 const initialSheet = createDemoSpriteSheetCanvas();
 const initialSliceRes = autoSliceCanvas(initialSheet, 1);
 const initialAnimations = loadInitialAnimations();
 const initialTheme = loadInitialTheme();
+const initialPanelSizes = loadInitialPanelSizes();
 applyThemeToDocument(initialTheme);
 
 export function applyPoseToBones(
@@ -197,6 +248,7 @@ const MAX_HISTORY = 45;
 export interface EditorState {
   mode: EditorMode;
   theme: 'light' | 'dark';
+  panelSizes: PanelSizes;
   activeTool: ViewportTool;
   leftTab: LeftTab;
   metaTab: MetaTab;
@@ -206,6 +258,10 @@ export interface EditorState {
   selectedSliceId: string | null;
   manualSliceMode: boolean;
   sliceCounter: number;
+
+  vfxTextures: Record<string, VfxTextureAsset>;
+  vfxTextureCounter: number;
+  vfxTexVersion: number;
 
   bones: Bone[];
   boneCounter: number;
@@ -232,6 +288,8 @@ export interface EditorState {
   panY: number;
   zoom: number;
   ikLock: boolean;
+  ikChainLen: number;
+  ikPullRoot: boolean;
   showBones: boolean;
   showGizmo: boolean;
   showOnion: boolean;
@@ -252,6 +310,11 @@ export interface EditorState {
   showToast: (msg: string) => void;
   setMode: (mode: EditorMode) => void;
   toggleTheme: () => void;
+  setPanelSize: (key: keyof PanelSizes, value: number) => void;
+  resetPanelSize: (key: keyof PanelSizes) => void;
+  addVfxTexture: (asset: Omit<VfxTextureAsset, 'id'>) => string;
+  removeVfxTexture: (id: string) => void;
+  bumpVfxTexVersion: () => void;
   setActiveTool: (tool: ViewportTool) => void;
   setLeftTab: (tab: LeftTab) => void;
   setMetaTab: (tab: MetaTab) => void;
@@ -260,6 +323,7 @@ export interface EditorState {
   resetView: () => void;
   toggleFlag: (key: 'ikLock' | 'showBones' | 'showGizmo' | 'showOnion' | 'recording' | 'loop' | 'manualSliceMode') => void;
   setOnionSettings: (patch: Partial<{ onionPrev: number; onionNext: number; onionStep: number }>) => void;
+  setIkSettings: (patch: Partial<{ ikChainLen: number; ikPullRoot: boolean }>) => void;
   setBoneCtxMenu: (menu: BoneContextMenuState | null) => void;
   setKeyCtxMenu: (menu: KeyContextMenuState | null) => void;
   closeMenus: () => void;
@@ -376,6 +440,7 @@ export interface EditorState {
 export const useEditorStore = create<EditorState>((set, get) => ({
   mode: 'rig',
   theme: initialTheme,
+  panelSizes: initialPanelSizes,
   activeTool: 'transform',
   leftTab: 'hierarchy',
   metaTab: 'json',
@@ -385,6 +450,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   selectedSliceId: initialSliceRes.slices[0]?.id ?? null,
   manualSliceMode: false,
   sliceCounter: initialSliceRes.nextCounter,
+
+  vfxTextures: {},
+  vfxTextureCounter: 1,
+  vfxTexVersion: 1,
 
   bones: applyPoseToBones(cloneBones(INITIAL_BONES), initialAnimations.wave, 0.45, 'easeInOut'),
   boneCounter: 1,
@@ -411,6 +480,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   panY: 0,
   zoom: 1.0,
   ikLock: true,
+  ikChainLen: 2,
+  ikPullRoot: false,
   showBones: true,
   showGizmo: true,
   showOnion: false,
@@ -443,6 +514,69 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }
     set({ theme: next });
   },
+
+  setPanelSize: (key, value) => {
+    const [minV, maxV] = PANEL_SIZE_BOUNDS[key];
+    const clamped = clamp(Math.round(value), minV, maxV);
+    const cur = get().panelSizes;
+    if (cur[key] === clamped) return;
+    const next = { ...cur, [key]: clamped };
+    persistPanelSizes(next);
+    set({ panelSizes: next });
+  },
+
+  resetPanelSize: (key) => {
+    const next = { ...get().panelSizes, [key]: DEFAULT_PANEL_SIZES[key] };
+    persistPanelSizes(next);
+    set({ panelSizes: next });
+  },
+
+  addVfxTexture: (asset) => {
+    const s = get();
+    const id = `tex_${s.vfxTextureCounter}`;
+    set({
+      vfxTextures: {
+        ...s.vfxTextures,
+        [id]: { id, ...asset },
+      },
+      vfxTextureCounter: s.vfxTextureCounter + 1,
+      vfxTexVersion: s.vfxTexVersion + 1,
+    });
+    return id;
+  },
+
+  removeVfxTexture: (id) => {
+    const s = get();
+    if (!s.vfxTextures[id]) return;
+    const nextTextures = { ...s.vfxTextures };
+    delete nextTextures[id];
+    const nextBones = s.bones.map((b) => {
+      if (!b.vfx) return b;
+      const vfx = { ...b.vfx };
+      let changed = false;
+      if (vfx.trail?.textureId === id) {
+        vfx.trail = { ...vfx.trail, textureId: null };
+        changed = true;
+      }
+      if (vfx.particles?.textureId === id) {
+        vfx.particles = { ...vfx.particles, textureId: null };
+        changed = true;
+      }
+      if (vfx.ring?.textureId === id) {
+        vfx.ring = { ...vfx.ring, textureId: null };
+        changed = true;
+      }
+      return changed ? { ...b, vfx } : b;
+    });
+    set({
+      vfxTextures: nextTextures,
+      bones: nextBones,
+      vfxTexVersion: s.vfxTexVersion + 1,
+    });
+    s.showToast('Texture removed');
+  },
+
+  bumpVfxTexVersion: () => set((s) => ({ vfxTexVersion: s.vfxTexVersion + 1 })),
 
   setMode: (mode) => {
     const s = get();
@@ -501,6 +635,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       onionPrev: patch.onionPrev !== undefined && Number.isFinite(patch.onionPrev) ? clamp(Math.round(patch.onionPrev), 0, 8) : s.onionPrev,
       onionNext: patch.onionNext !== undefined && Number.isFinite(patch.onionNext) ? clamp(Math.round(patch.onionNext), 0, 8) : s.onionNext,
       onionStep: patch.onionStep !== undefined && Number.isFinite(patch.onionStep) ? clamp(Math.round(patch.onionStep * 20) / 20, 0.05, 0.5) : s.onionStep,
+    })),
+  setIkSettings: (patch) =>
+    set((s) => ({
+      ikChainLen:
+        patch.ikChainLen !== undefined && Number.isFinite(patch.ikChainLen)
+          ? patch.ikChainLen <= 0
+            ? 0
+            : clamp(Math.round(patch.ikChainLen), 2, 12)
+          : s.ikChainLen,
+      ikPullRoot: patch.ikPullRoot !== undefined ? patch.ikPullRoot : s.ikPullRoot,
     })),
   setBoneCtxMenu: (boneCtxMenu) => set({ boneCtxMenu, keyCtxMenu: null }),
   setKeyCtxMenu: (keyCtxMenu) => set({ keyCtxMenu, boneCtxMenu: null }),
