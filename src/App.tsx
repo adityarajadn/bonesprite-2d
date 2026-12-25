@@ -1,8 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { ContextMenus } from './components/ContextMenu';
 import { ExportView } from './components/ExportView';
 import { Header } from './components/Header';
 import { HierarchyPanel } from './components/HierarchyPanel';
+import { HomeView } from './components/HomeView';
 import { InspectorPanel } from './components/InspectorPanel';
 import { MocapModal } from './components/MocapModal';
 import { NewAnimModal } from './components/NewAnimModal';
@@ -16,13 +17,59 @@ import { initMcpAutoConnect } from './engine/mcpBridge';
 import { useEditorStore } from './store/useEditorStore';
 
 export function App() {
+  const showHome = useEditorStore((s) => s.showHome);
   const mode = useEditorStore((s) => s.mode);
   const panelSizes = useEditorStore((s) => s.panelSizes);
   const setPanelSize = useEditorStore((s) => s.setPanelSize);
   const resetPanelSize = useEditorStore((s) => s.resetPanelSize);
+  const autoSaveTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     initMcpAutoConnect();
+  }, []);
+
+  // Debounced cloud auto-save whenever editable project slices change.
+  useEffect(() => {
+    const unsub = useEditorStore.subscribe((state, prev) => {
+      if (!state.activeProjectId || state.loadingProject || state.showHome) return;
+      if (state.activeProjectId !== prev.activeProjectId) return;
+      const changed =
+        state.bones !== prev.bones ||
+        state.slices !== prev.slices ||
+        state.animations !== prev.animations ||
+        state.sheetVersion !== prev.sheetVersion ||
+        state.vfxTextures !== prev.vfxTextures ||
+        state.ikChainLen !== prev.ikChainLen ||
+        state.ikPullRoot !== prev.ikPullRoot ||
+        state.onionPrev !== prev.onionPrev ||
+        state.onionNext !== prev.onionNext ||
+        state.onionStep !== prev.onionStep ||
+        state.activeProjectName !== prev.activeProjectName ||
+        state.activeProjectFolderId !== prev.activeProjectFolderId;
+      if (!changed) return;
+      // Ignore pure playback pose ticks while playing; auto-save runs on edits or when stopped.
+      if (state.playing) return;
+      state.markProjectDirty();
+      if (autoSaveTimerRef.current) window.clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = window.setTimeout(() => {
+        const cur = useEditorStore.getState();
+        if (cur.activeProjectId && cur.saveStatus === 'dirty' && !cur.playing) {
+          void cur.saveCurrentProject(true);
+        }
+      }, 1500);
+    });
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      const s = useEditorStore.getState();
+      if (s.activeProjectId && (s.saveStatus === 'dirty' || s.saveStatus === 'saving')) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      unsub();
+      if (autoSaveTimerRef.current) window.clearTimeout(autoSaveTimerRef.current);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
   }, []);
 
   // 60fps animation playback loop
@@ -31,7 +78,7 @@ export function App() {
     let lastTs = performance.now();
     const tick = (ts: number) => {
       const s = useEditorStore.getState();
-      if (s.playing && s.mode === 'animate') {
+      if (!s.showHome && s.playing && s.mode === 'animate') {
         const dt = (ts - lastTs) / 1000;
         const anim = s.animations[s.currentAnimId];
         const endT = getPlayEnd(anim);
@@ -57,11 +104,18 @@ export function App() {
   useEffect(() => {
     const onClick = () => useEditorStore.getState().closeMenus();
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
       const s = useEditorStore.getState();
+      if (s.showHome) return;
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
+      if (mod && k === 's') {
+        e.preventDefault();
+        if (s.activeProjectId) void s.saveCurrentProject(false);
+        return;
+      }
+
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
 
       if (e.key === 'Escape') {
         s.closeMenus();
@@ -136,6 +190,15 @@ export function App() {
       window.removeEventListener('keydown', onKeyDown);
     };
   }, []);
+
+  if (showHome) {
+    return (
+      <div className="app-shell">
+        <HomeView />
+        <Toast />
+      </div>
+    );
+  }
 
   return (
     <div className="app-shell">

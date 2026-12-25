@@ -9,6 +9,16 @@ import {
 } from '../data/defaults';
 import { autoSliceCanvas, createDemoSpriteSheetCanvas, gridSliceCanvas } from '../engine/demoArt';
 import {
+  createProject as apiCreateProject,
+  getProject as apiGetProject,
+  loadImageToCanvas,
+  makeBlankSheetCanvas,
+  updateProject as apiUpdateProject,
+  type ProjectMeta,
+  type ProjectPayload,
+} from '../lib/projectsApi';
+import { drawCharacter } from '../engine/renderer';
+import {
   buildBoneMap,
   computeWorldTransforms,
   getSubtreeBones,
@@ -17,6 +27,7 @@ import {
 import { clamp, computePoseForTime, getPlayEnd, normalizeDeg } from '../engine/math';
 import {
   VFX_PRESETS,
+  preloadVfxTexture,
   type VfxPresetId,
 } from '../engine/vfx';
 import {
@@ -246,6 +257,13 @@ function makeSnapshot(s: EditorState): HistorySnapshot {
 const MAX_HISTORY = 45;
 
 export interface EditorState {
+  showHome: boolean;
+  activeProjectId: string | null;
+  activeProjectName: string;
+  activeProjectFolderId: string | null;
+  saveStatus: 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
+  saveError: string;
+  loadingProject: boolean;
   mode: EditorMode;
   theme: 'light' | 'dark';
   panelSizes: PanelSizes;
@@ -308,6 +326,14 @@ export interface EditorState {
 
   // Actions
   showToast: (msg: string) => void;
+  openHome: () => Promise<void>;
+  openOfflineDemo: () => void;
+  createCloudProject: (name: string, folderId: string | null, template: 'demo' | 'blank') => Promise<ProjectMeta>;
+  openCloudProject: (id: string) => Promise<void>;
+  saveCurrentProject: (silent?: boolean) => Promise<boolean>;
+  markProjectDirty: () => void;
+  renameActiveProject: (name: string) => void;
+  setActiveProjectFolder: (folderId: string | null) => void;
   setMode: (mode: EditorMode) => void;
   toggleTheme: () => void;
   setPanelSize: (key: keyof PanelSizes, value: number) => void;
@@ -437,7 +463,71 @@ export interface EditorState {
   setAnimLive: (anim: AnimationClip, selectedKeys: string[]) => void;
 }
 
+function renderProjectThumbnail(
+  bones: Bone[],
+  sheetCanvas: HTMLCanvasElement,
+  slices: SpriteSlice[],
+  vfxTextures: Record<string, EditorState['vfxTextures'][string]>,
+): string {
+  try {
+    const c = document.createElement('canvas');
+    c.width = 240;
+    c.height = 150;
+    const ctx = c.getContext('2d');
+    if (!ctx) return '';
+    if (bones.length > 0) {
+      drawCharacter(ctx, bones, 120, 88, 0.72, {
+        sheetCanvas,
+        slices,
+        showBones: false,
+        drawGizmoFlag: false,
+        vfxTextures,
+      });
+    } else if (sheetCanvas.width > 0 && sheetCanvas.height > 0) {
+      const fit = Math.min(208 / sheetCanvas.width, 124 / sheetCanvas.height);
+      const dw = sheetCanvas.width * fit;
+      const dh = sheetCanvas.height * fit;
+      ctx.drawImage(sheetCanvas, (240 - dw) * 0.5, (150 - dh) * 0.5, dw, dh);
+    }
+    return c.toDataURL('image/png');
+  } catch {
+    return '';
+  }
+}
+
+function serializePayload(s: EditorState): ProjectPayload {
+  let sheetDataUrl = '';
+  try {
+    sheetDataUrl = s.sheetCanvas.toDataURL('image/png');
+  } catch {
+    sheetDataUrl = '';
+  }
+  return {
+    sheetDataUrl,
+    slices: s.slices,
+    sliceCounter: s.sliceCounter,
+    bones: cloneBones(s.bones),
+    boneCounter: s.boneCounter,
+    animations: cloneAnimations(s.animations),
+    currentAnimId: s.currentAnimId,
+    vfxTextures: s.vfxTextures,
+    vfxTextureCounter: s.vfxTextureCounter,
+    ikChainLen: s.ikChainLen,
+    ikPullRoot: s.ikPullRoot,
+    onionPrev: s.onionPrev,
+    onionNext: s.onionNext,
+    onionStep: s.onionStep,
+  };
+}
+
 export const useEditorStore = create<EditorState>((set, get) => ({
+  showHome: true,
+  activeProjectId: null,
+  activeProjectName: 'Demo Robot',
+  activeProjectFolderId: null,
+  saveStatus: 'idle',
+  saveError: '',
+  loadingProject: false,
   mode: 'rig',
   theme: initialTheme,
   panelSizes: initialPanelSizes,
@@ -502,6 +592,250 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (toastTimer) window.clearTimeout(toastTimer);
     set({ toast: msg });
     toastTimer = window.setTimeout(() => set({ toast: '' }), 2200);
+  },
+
+  openHome: async () => {
+    const s = get();
+    set({ playing: false, boneCtxMenu: null, keyCtxMenu: null });
+    if (s.activeProjectId && (s.saveStatus === 'dirty' || s.saveStatus === 'error')) {
+      await s.saveCurrentProject(true);
+    }
+    set({ showHome: true });
+  },
+
+  openOfflineDemo: () => {
+    const demoSheet = createDemoSpriteSheetCanvas();
+    const demoSlice = autoSliceCanvas(demoSheet, 1);
+    const demoAnims = cloneAnimations(DEFAULT_ANIMATIONS);
+    set({
+      showHome: false,
+      activeProjectId: null,
+      activeProjectName: 'Demo Robot (Offline)',
+      activeProjectFolderId: null,
+      saveStatus: 'idle',
+      saveError: '',
+      loadingProject: false,
+      mode: 'rig',
+      sheetCanvas: demoSheet,
+      sheetVersion: get().sheetVersion + 1,
+      slices: demoSlice.slices,
+      selectedSliceId: demoSlice.slices[0]?.id ?? null,
+      sliceCounter: demoSlice.nextCounter,
+      vfxTextures: {},
+      vfxTextureCounter: 1,
+      vfxTexVersion: get().vfxTexVersion + 1,
+      bones: cloneBones(INITIAL_BONES),
+      boneCounter: 1,
+      selectedBoneId: 'shin_l',
+      selectedBoneIds: ['shin_l'],
+      animations: demoAnims,
+      currentAnimId: 'wave',
+      time: 0,
+      playing: false,
+      selectedKeys: [],
+      historyUndo: [],
+      historyRedo: [],
+      panX: 0,
+      panY: 0,
+      zoom: 1,
+      ikChainLen: 2,
+      ikPullRoot: false,
+    });
+  },
+
+  createCloudProject: async (name, folderId, template) => {
+    const trimmed = name.trim() || 'Untitled Project';
+    const isDemo = template === 'demo';
+    const sheet = isDemo ? createDemoSpriteSheetCanvas() : makeBlankSheetCanvas(512, 512);
+    const sliceRes = isDemo ? autoSliceCanvas(sheet, 1) : { slices: [], nextCounter: 1 };
+    const bones = isDemo ? cloneBones(INITIAL_BONES) : [];
+    const anims = isDemo
+      ? cloneAnimations(DEFAULT_ANIMATIONS)
+      : {
+          idle: {
+            name: 'Idle',
+            duration: 2.0,
+            playEnd: 2.0,
+            tracks: {},
+            posTracks: {},
+            scaleTracks: {},
+            lenTracks: {},
+            zTracks: {},
+            alphaTracks: {},
+            tintTracks: {},
+            spriteTracks: {},
+          },
+        };
+    const defaultAnimId = isDemo ? 'wave' : 'idle';
+    const thumbnail = renderProjectThumbnail(bones, sheet, sliceRes.slices, {});
+    const payload: ProjectPayload = {
+      sheetDataUrl: sheet.toDataURL('image/png'),
+      slices: sliceRes.slices,
+      sliceCounter: sliceRes.nextCounter,
+      bones,
+      boneCounter: 1,
+      animations: anims,
+      currentAnimId: defaultAnimId,
+      vfxTextures: {},
+      vfxTextureCounter: 1,
+      ikChainLen: 2,
+      ikPullRoot: false,
+      onionPrev: 2,
+      onionNext: 2,
+      onionStep: 0.1,
+    };
+
+    const meta = await apiCreateProject({
+      name: trimmed,
+      folderId,
+      thumbnail,
+      boneCount: bones.length,
+      sliceCount: sliceRes.slices.length,
+      animCount: Object.keys(anims).length,
+      data: payload,
+    });
+
+    set({
+      loadingProject: true,
+      showHome: false,
+      activeProjectId: meta.id,
+      activeProjectName: meta.name,
+      activeProjectFolderId: meta.folderId,
+      saveStatus: 'saved',
+      saveError: '',
+      mode: isDemo ? 'rig' : 'slicer',
+      sheetCanvas: sheet,
+      sheetVersion: get().sheetVersion + 1,
+      slices: sliceRes.slices,
+      selectedSliceId: sliceRes.slices[0]?.id ?? null,
+      sliceCounter: sliceRes.nextCounter,
+      vfxTextures: {},
+      vfxTextureCounter: 1,
+      vfxTexVersion: get().vfxTexVersion + 1,
+      bones,
+      boneCounter: 1,
+      selectedBoneId: bones[0]?.id ?? null,
+      selectedBoneIds: bones[0] ? [bones[0].id] : [],
+      animations: anims,
+      currentAnimId: defaultAnimId,
+      time: 0,
+      playing: false,
+      selectedKeys: [],
+      historyUndo: [],
+      historyRedo: [],
+      panX: 0,
+      panY: 0,
+      zoom: 1,
+      ikChainLen: 2,
+      ikPullRoot: false,
+      onionPrev: 2,
+      onionNext: 2,
+      onionStep: 0.1,
+    });
+    window.setTimeout(() => set({ loadingProject: false }), 50);
+    get().showToast(`Created: ${meta.name}`);
+    return meta;
+  },
+
+  openCloudProject: async (id) => {
+    set({ loadingProject: true });
+    try {
+      const rec = await apiGetProject(id);
+      const d = rec.data;
+      const sheet = d.sheetDataUrl ? await loadImageToCanvas(d.sheetDataUrl) : makeBlankSheetCanvas(512, 512);
+      const textures = d.vfxTextures || {};
+      Object.values(textures).forEach((tex) => {
+        if (tex?.dataUrl) preloadVfxTexture(tex.dataUrl);
+      });
+      const fallbackAnims = cloneAnimations(DEFAULT_ANIMATIONS);
+      const anims = d.animations && Object.keys(d.animations).length > 0 ? d.animations : fallbackAnims;
+      const animId = anims[d.currentAnimId] ? d.currentAnimId : Object.keys(anims)[0];
+      const bones = Array.isArray(d.bones) ? d.bones : [];
+      const slices = Array.isArray(d.slices) ? d.slices : [];
+
+      set({
+        showHome: false,
+        activeProjectId: rec.id,
+        activeProjectName: rec.name,
+        activeProjectFolderId: rec.folderId ?? null,
+        saveStatus: 'saved',
+        saveError: '',
+        mode: bones.length > 0 ? 'rig' : 'slicer',
+        sheetCanvas: sheet,
+        sheetVersion: get().sheetVersion + 1,
+        slices,
+        selectedSliceId: slices[0]?.id ?? null,
+        sliceCounter: Number(d.sliceCounter) || slices.length + 1,
+        vfxTextures: textures,
+        vfxTextureCounter: Number(d.vfxTextureCounter) || Object.keys(textures).length + 1,
+        vfxTexVersion: get().vfxTexVersion + 1,
+        bones,
+        boneCounter: Number(d.boneCounter) || bones.length + 1,
+        selectedBoneId: bones[0]?.id ?? null,
+        selectedBoneIds: bones[0] ? [bones[0].id] : [],
+        animations: anims,
+        currentAnimId: animId,
+        time: 0,
+        playing: false,
+        selectedKeys: [],
+        historyUndo: [],
+        historyRedo: [],
+        panX: 0,
+        panY: 0,
+        zoom: 1,
+        ikChainLen: d.ikChainLen !== undefined ? d.ikChainLen : 2,
+        ikPullRoot: !!d.ikPullRoot,
+        onionPrev: d.onionPrev !== undefined ? d.onionPrev : 2,
+        onionNext: d.onionNext !== undefined ? d.onionNext : 2,
+        onionStep: d.onionStep !== undefined ? d.onionStep : 0.1,
+      });
+      get().showToast(`Opened: ${rec.name}`);
+    } finally {
+      window.setTimeout(() => set({ loadingProject: false }), 50);
+    }
+  },
+
+  saveCurrentProject: async (silent = false) => {
+    const s = get();
+    if (!s.activeProjectId || s.loadingProject) return false;
+    set({ saveStatus: 'saving', saveError: '' });
+    try {
+      const payload = serializePayload(s);
+      const thumbnail = renderProjectThumbnail(s.bones, s.sheetCanvas, s.slices, s.vfxTextures);
+      await apiUpdateProject(s.activeProjectId, {
+        name: s.activeProjectName.trim() || 'Untitled Project',
+        folderId: s.activeProjectFolderId,
+        thumbnail,
+        boneCount: s.bones.length,
+        sliceCount: s.slices.length,
+        animCount: Object.keys(s.animations).length,
+        data: payload,
+      });
+      set({ saveStatus: 'saved', saveError: '' });
+      if (!silent) s.showToast('Saved to cloud');
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Save failed';
+      set({ saveStatus: 'error', saveError: msg });
+      if (!silent) s.showToast(`Save failed: ${msg}`);
+      return false;
+    }
+  },
+
+  markProjectDirty: () => {
+    const s = get();
+    if (!s.activeProjectId || s.loadingProject) return;
+    if (s.saveStatus !== 'dirty') set({ saveStatus: 'dirty' });
+  },
+
+  renameActiveProject: (name) => {
+    set({ activeProjectName: name });
+    get().markProjectDirty();
+  },
+
+  setActiveProjectFolder: (folderId) => {
+    set({ activeProjectFolderId: folderId });
+    get().markProjectDirty();
   },
 
   toggleTheme: () => {

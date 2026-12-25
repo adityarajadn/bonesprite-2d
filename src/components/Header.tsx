@@ -1,4 +1,4 @@
-import { Redo2, Undo2 } from 'lucide-react';
+import { Home, Redo2, Save, Undo2 } from 'lucide-react';
 import { useEditorStore } from '../store/useEditorStore';
 import type { EditorMode } from '../types/editor';
 
@@ -12,16 +12,41 @@ const MODES: Array<{ id: EditorMode; label: string }> = [
 export function Header() {
   const mode = useEditorStore((s) => s.mode);
   const theme = useEditorStore((s) => s.theme);
+  const activeProjectId = useEditorStore((s) => s.activeProjectId);
+  const activeProjectName = useEditorStore((s) => s.activeProjectName);
+  const saveStatus = useEditorStore((s) => s.saveStatus);
+  const saveError = useEditorStore((s) => s.saveError);
   const setMode = useEditorStore((s) => s.setMode);
   const toggleTheme = useEditorStore((s) => s.toggleTheme);
+  const openHome = useEditorStore((s) => s.openHome);
+  const saveCurrentProject = useEditorStore((s) => s.saveCurrentProject);
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
   const canUndo = useEditorStore((s) => s.historyUndo.length > 0);
   const canRedo = useEditorStore((s) => s.historyRedo.length > 0);
 
+  const saveDotColor =
+    saveStatus === 'saved'
+      ? 'var(--success)'
+      : saveStatus === 'error'
+        ? 'var(--error)'
+        : saveStatus === 'dirty' || saveStatus === 'saving'
+          ? 'var(--yellow)'
+          : 'var(--ink-mute)';
+
+  const saveTitle = !activeProjectId
+    ? 'Offline Demo (sign in on Projects to save)'
+    : saveStatus === 'saving'
+      ? `${activeProjectName} — Saving...`
+      : saveStatus === 'dirty'
+        ? `${activeProjectName} — Unsaved changes (Ctrl+S)`
+        : saveStatus === 'error'
+          ? `${activeProjectName} — Error: ${saveError}`
+          : `${activeProjectName} — Saved (Ctrl+S)`;
+
   return (
     <header className="app-header">
-      <div className="header-left">
+      <div className="header-left" style={{ gap: 5 }}>
         <button
           id="themeToggleBtn"
           type="button"
@@ -48,6 +73,17 @@ export function Header() {
             </svg>
           )}
         </button>
+
+        <button
+          id="homeBtn"
+          type="button"
+          className="btn btn-icon"
+          onClick={() => void openHome()}
+          title="Projects"
+          aria-label="Back to Projects"
+        >
+          <Home size={14} />
+        </button>
       </div>
 
       <nav className="mode-tabs" role="tablist" aria-label="Editor modes">
@@ -67,6 +103,20 @@ export function Header() {
       </nav>
 
       <div className="header-actions">
+        {activeProjectId && (
+          <button
+            id="saveProjectBtn"
+            type="button"
+            className="btn btn-icon mcp-btn"
+            disabled={saveStatus === 'saving'}
+            onClick={() => void saveCurrentProject(false)}
+            title={saveTitle}
+            aria-label="Save project"
+          >
+            <Save size={13} />
+            <span className="mcp-dot" style={{ background: saveDotColor }} />
+          </button>
+        )}
         <button id="undoBtn" type="button" className="btn btn-sm" disabled={!canUndo} onClick={undo} title="Undo (Ctrl+Z)">
           <Undo2 size={13} /> Undo
         </button>
